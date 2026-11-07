@@ -1,0 +1,18 @@
+package com.example.gather.repository;
+
+import com.example.gather.entity.MeetingMembers;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+import java.util.Optional;
+
+public interface MeetingMembersRepository
+        extends JpaRepository<MeetingMembers, Long> {
+
+    Optional<MeetingMembers> findByParticipantToken(String participantToken);
+
+    long countByMeeting_IdAndUserIsNull(Long meetingId);
+
+    public static String generateParticipantName(long number) {
+        return "익명" + number;
+    }
+}

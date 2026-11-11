@@ -13,7 +13,7 @@ export default function LoginScreen() {
   return (
     <ThemedView style={styles.container}>
       <SafeAreaView style={styles.safeArea}>
-        /* 로고와 소개 */
+        {/* 로고와 소개 */}
         <ThemedView style={styles.heroSection}>
           <AnimatedIcon />
 
@@ -31,7 +31,7 @@ export default function LoginScreen() {
           </ThemedText>
         </ThemedView>
 
-        /* 로그인 버튼 */
+        {/* 로그인 버튼 */}
         <ThemedView style={styles.buttonSection}>
           <Pressable
             accessibilityRole="button"

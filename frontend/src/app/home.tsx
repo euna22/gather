@@ -21,13 +21,13 @@ export default function HomeScreen() {
   const router = useRouter();
   return (
     <SafeAreaView style={styles.container}>
-      /* 스크롤되는 화면 내용 */
+      {/* 스크롤되는 화면 내용 */}
       <ScrollView
         style={styles.scrollView}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        /* 상단 로고와 내 정보 버튼 */
+        {/* 상단 로고와 내 정보 버튼 */}
         <ThemedView style={styles.header}>
           <ThemedView style={styles.brand}>
             <Image
@@ -51,7 +51,7 @@ export default function HomeScreen() {
           </Pressable>
         </ThemedView>
 
-        /* 인사말 */
+        {/* 인사말 */}
         <ThemedView style={styles.greetingSection}>
           <ThemedText style={styles.greeting}>
             안녕하세요, 지원님
@@ -62,7 +62,7 @@ export default function HomeScreen() {
           </ThemedText>
         </ThemedView>
 
-        /* 주요 기능 카드 */
+        {/* 주요 기능 카드 */}
         <ThemedView style={styles.featureRow}>
           <Pressable
             accessibilityRole="button"
@@ -121,7 +121,7 @@ export default function HomeScreen() {
           </Pressable>
         </ThemedView>
 
-        /* 진행 중인 약속 제목 */
+        {/* 진행 중인 약속 제목 */}
         <ThemedView style={styles.sectionHeader}>
           <ThemedText style={styles.sectionTitle}>
             진행 중인 약속
@@ -134,7 +134,7 @@ export default function HomeScreen() {
           </ThemedView>
         </ThemedView>
 
-        /* 새 약속 만들기 */
+        {/* 새 약속 만들기 */}
         <Pressable
           accessibilityRole="button"
           onPress={() =>
@@ -148,7 +148,7 @@ export default function HomeScreen() {
             새 약속 만들기
           </ThemedText>
         </Pressable>
-        /* 초대 링크로 참여 */
+        {/* 초대 링크로 참여 */}
         <Pressable
           accessibilityRole="button"
           onPress={() =>
@@ -164,7 +164,7 @@ export default function HomeScreen() {
         </Pressable>
       </ScrollView>
 
-      /* 하단 메뉴 */
+      {/* 하단 메뉴 */}
       <ThemedView style={styles.bottomNav}>
         <Pressable
           accessibilityRole="button"

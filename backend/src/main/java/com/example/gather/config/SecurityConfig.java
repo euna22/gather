@@ -1,30 +1,28 @@
 package com.example.gather.config;
 
-import org.springframework.http.HttpMethod;
 import com.example.gather.security.JwtAuthenticationFilter;
+import com.example.gather.security.OAuth2LoginSuccessHandler;
 import com.example.gather.service.CustomOAuth2UserService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.security.config.Customizer;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
-import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
-import org.springframework.boot.ApplicationRunner;
+import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
-import com.example.gather.security.OAuth2LoginSuccessHandler;
 
 @Configuration
 @RequiredArgsConstructor
 public class SecurityConfig {
+
     private final CustomOAuth2UserService customOAuth2UserService;
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final OAuth2LoginSuccessHandler oAuth2LoginSuccessHandler;
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-
-        System.out.println(">>> SecurityConfig 실행됨!");
 
         http
                 .csrf(csrf -> csrf.disable())
@@ -44,6 +42,13 @@ public class SecurityConfig {
                                 "/api/meetings/**"
                         ).permitAll()
 
+                        // 모임 참여: 로그인/비로그인 모두 허용
+                        .requestMatchers(HttpMethod.POST, "/api/meetings/*/join").permitAll()
+
+                        // 회원 전용 API
+                        .requestMatchers("/api/users/**").hasRole("USER")
+
+                        // 나머지는 인증 필요 (반드시 맨 마지막)
                         .anyRequest().authenticated()
                 )
                 .oauth2Login(oauth2 -> oauth2
@@ -72,4 +77,3 @@ public class SecurityConfig {
         };
     }
 }
-

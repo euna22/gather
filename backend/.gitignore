@@ -36,5 +36,17 @@ out/
 ### VS Code ###
 .vscode/
 
-application.yaml
+application.yml
 TestController.java
+
+# IntelliJ
+.idea/
+*.iml
+
+# Gradle
+.gradle/
+build/
+
+# Application secrets
+application.yml
+application-local.yml

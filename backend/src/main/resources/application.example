@@ -3,9 +3,9 @@ spring:
     name: gather
 
   datasource:
-    url: jdbc:mysql://localhost:3306/gather
-    username: root
-    password: gather4122!^
+    url: jdbc:mysql://localhost:3307/gather
+    username: your_db_username
+    password: your_db_password
 
   jpa:
     hibernate:
@@ -20,19 +20,18 @@ spring:
       client:
         registration:
           kakao:
-            client-id: 80473178c5bbf5e37d5bf82cfe3af502
-            client-secret: U1sxJzJGLadbI0Uzr7Sny5hdMn7Uh0un
+            client-id: id
+            client-secret: scrt
             client-authentication-method: client_secret_post
             authorization-grant-type: authorization_code
             redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
             scope:
               - profile_nickname
-              - account_email
             client-name: Kakao
 
           google:
-            client-id: 818745540195-02cdp9cls9do6vrv6bqssa95ils93c9h.apps.googleusercontent.com
-            client-secret: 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
+            client-id: id
+            client-secret: scrt
             authorization-grant-type: authorization_code
             redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
             scope:
@@ -46,3 +45,7 @@ spring:
             token-uri: https://kauth.kakao.com/oauth/token
             user-info-uri: https://kapi.kakao.com/v2/user/me
             user-name-attribute: id
+
+jwt:
+  secret: "change-me-to-a-random-string-of-32-chars-or-more"
+  expiration: 3600000

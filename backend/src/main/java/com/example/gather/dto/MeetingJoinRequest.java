@@ -2,13 +2,8 @@ package com.example.gather.dto;
 
 public class MeetingJoinRequest {
 
-    private Long meetingId;
+    private String participantName;
 
-    public Long getMeetingId() {
-        return meetingId;
-    }
-
-    public void setMeetingId(Long meetingId) {
-        this.meetingId = meetingId;
-    }
+    public String getParticipantName() { return participantName; }
+    public void setParticipantName(String participantName) { this.participantName = participantName; }
 }

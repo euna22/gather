@@ -1,5 +1,8 @@
 package com.example.gather.security;
 
+import com.example.gather.repository.MeetingMembersRepository;      // 추가
+import com.example.gather.util.ParticipantTokenUtil;
+
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -8,19 +11,21 @@ import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
-import java.util.Collections;
+import java.util.List;
 
 @Component
 @RequiredArgsConstructor
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtTokenProvider jwtTokenProvider;
+    private final MeetingMembersRepository meetingMembersRepository;
 
     @Override
     protected void doFilterInternal(
@@ -31,39 +36,39 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         // HTTP 요청 헤더에서 토큰 가져오기
         String authorizationHeader = request.getHeader("Authorization");
+        String participantToken = request.getHeader("X-Participant-Token");
 
-        // Bearer 토큰인지 확인
-        if (authorizationHeader != null
-                && authorizationHeader.startsWith("Bearer ")) {
+        AuthPrincipal principal = null;
+        String role = null;
 
-            String token = authorizationHeader.substring(7);
+        if (authorizationHeader != null && authorizationHeader.startsWith("Bearer ")
+                && jwtTokenProvider.validateToken(authorizationHeader.substring(7))) {
 
-            // JWT 유효성 검사
-            if (jwtTokenProvider.validateToken(token)) {
+            // 로그인 사용자 (JWT 우선)
+            Long userId = Long.valueOf(
+                    jwtTokenProvider.getUserId(authorizationHeader.substring(7)));
+            principal = AuthPrincipal.user(userId);
+            role = "ROLE_USER";
 
-                // JWT에서 사용자 ID 추출
-                String userId = jwtTokenProvider.getUserId(token);
+        } else if (participantToken != null && !participantToken.isBlank()) {
 
-                // 인증 객체 생성
-                UsernamePasswordAuthenticationToken authentication =
-                        new UsernamePasswordAuthenticationToken(
-                                userId,
-                                null,
-                                Collections.emptyList()
-                        );
+            String hashed = ParticipantTokenUtil.hashToken(participantToken);
 
-                authentication.setDetails(
-                        new WebAuthenticationDetailsSource()
-                                .buildDetails(request)
-                );
-
-                // Spring Security에 인증 정보 등록
-                SecurityContextHolder.getContext()
-                        .setAuthentication(authentication);
-            }
+            principal = meetingMembersRepository.findByParticipantToken(hashed)
+                    .map(m -> AuthPrincipal.guest(m.getId(), m.getMeeting().getId()))
+                    .orElse(null);
+            role = "ROLE_GUEST";
         }
 
-        // 다음 필터로 이동
+        if (principal != null) {
+            UsernamePasswordAuthenticationToken authentication =
+                    new UsernamePasswordAuthenticationToken(
+                            principal, null, List.of(new SimpleGrantedAuthority(role)));
+            authentication.setDetails(
+                    new WebAuthenticationDetailsSource().buildDetails(request));
+            SecurityContextHolder.getContext().setAuthentication(authentication);
+        }
+
         filterChain.doFilter(request, response);
     }
 }

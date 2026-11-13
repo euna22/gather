@@ -1,5 +1,6 @@
+
 HELP.md
-.gradle
+.gradle/
 build/
 !gradle/wrapper/gradle-wrapper.jar
 !**/src/main/**/build/
@@ -18,7 +19,7 @@ bin/
 !**/src/test/**/bin/
 
 ### IntelliJ IDEA ###
-.idea
+.idea/
 *.iws
 *.iml
 *.ipr
@@ -36,5 +37,9 @@ out/
 ### VS Code ###
 .vscode/
 
+# Application secrets
 application.yml
+application-local.yml
+
+# Test
 TestController.java

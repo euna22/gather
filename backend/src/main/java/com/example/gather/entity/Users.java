@@ -16,19 +16,27 @@ public class Users {
     @Column(name = "user_id")
     private Long id;
 
-    @Column(name = "email", nullable = false)
+    @Column(name = "email", nullable = true, length = 255)
     private String email;
 
+    @Column(name = "name", length = 20)
     private String name;
 
-    @Column(name = "kakao_id")
+    @Column(name = "kakao_id", length = 40)
     private String kakaoId;
 
-    @Column(name = "google_id")
+    @Column(name = "google_id", length = 40)
     private String googleId;
 
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
+
+    public Users(String email, String name, String kakaoId, String googleId) {
+        this.email = email;
+        this.name = name;
+        this.kakaoId = kakaoId;
+        this.googleId = googleId;
+    }
 
     @PrePersist
     protected  void onCreate() {

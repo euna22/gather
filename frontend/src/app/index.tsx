@@ -1,5 +1,6 @@
+
 import { useRouter } from "expo-router";
-import { Alert, Pressable, StyleSheet } from "react-native";
+import { Pressable, StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { AnimatedIcon } from "@/components/animated-icon";
@@ -7,66 +8,71 @@ import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
 import { Image } from "expo-image";
 
+const BACKEND_URL = "http://localhost:8080";
+
 export default function LoginScreen() {
   const router = useRouter();
 
+  const handleSocialLogin = (provider: "google" | "kakao") => {
+    window.location.href =
+        `${BACKEND_URL}/oauth2/authorization/${provider}`;
+  };
+
   return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        {/* 로고와 소개 */}
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
+      <ThemedView style={styles.container}>
+        <SafeAreaView style={styles.safeArea}>
+          <ThemedView style={styles.heroSection}>
+            <AnimatedIcon />
 
-          <ThemedText type="title" style={styles.brandName}>
-            Gather
-          </ThemedText>
-
-          <ThemedText style={styles.title}>
-            약속의 모든 결정을{"\n"}한곳에서
-          </ThemedText>
-
-          <ThemedText style={styles.description}>
-            일정 조율부터 만남 지역, 함께 갈 장소까지{"\n"}
-            친구들과 차근차근 정해요.
-          </ThemedText>
-        </ThemedView>
-
-        {/* 로그인 버튼 */}
-        <ThemedView style={styles.buttonSection}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => router.replace("/home")}
-            style={[styles.button, styles.googleButton]}
-          >
-            <Image
-              source={require("../../assets/images/google_icon.png")}
-              style={styles.providerIcon}
-              contentFit="contain"
-            />
-
-            <ThemedText style={styles.buttonText}>
-              구글로 계속하기
+            <ThemedText type="title" style={styles.brandName}>
+              Gather
             </ThemedText>
-          </Pressable>
 
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => router.replace("/home")}
-            style={[styles.button, styles.kakaoButton]}
-          >
-            <Image
-              source={require("../../assets/images/kakao_icon.png")}
-              style={styles.providerIcon}
-              contentFit="contain"
-            />
-
-            <ThemedText style={styles.buttonText}>
-              카카오로 계속하기
+            <ThemedText style={styles.title}>
+              약속의 모든 결정을{"\n"}한곳에서
             </ThemedText>
-          </Pressable>
-        </ThemedView>
-      </SafeAreaView>
-    </ThemedView>
+
+            <ThemedText style={styles.description}>
+              일정 조율부터 만남 지역, 함께 갈 장소까지{"\n"}
+              친구들과 차근차근 정해요.
+            </ThemedText>
+          </ThemedView>
+
+          <ThemedView style={styles.buttonSection}>
+            <Pressable
+                accessibilityRole="button"
+                onPress={() => handleSocialLogin("google")}
+                style={[styles.button, styles.googleButton]}
+            >
+              <Image
+                  source={require("../../assets/images/google_icon.png")}
+                  style={styles.providerIcon}
+                  contentFit="contain"
+              />
+
+              <ThemedText style={styles.buttonText}>
+                구글로 계속하기
+              </ThemedText>
+            </Pressable>
+
+            <Pressable
+                accessibilityRole="button"
+                onPress={() => handleSocialLogin("kakao")}
+                style={[styles.button, styles.kakaoButton]}
+            >
+              <Image
+                  source={require("../../assets/images/kakao_icon.png")}
+                  style={styles.providerIcon}
+                  contentFit="contain"
+              />
+
+              <ThemedText style={styles.buttonText}>
+                카카오로 계속하기
+              </ThemedText>
+            </Pressable>
+          </ThemedView>
+        </SafeAreaView>
+      </ThemedView>
   );
 }
 
@@ -74,9 +80,8 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     alignItems: "center",
-    backgroundColor: "#F0FAF6"
+    backgroundColor: "#F0FAF6",
   },
-
   safeArea: {
     flex: 1,
     width: "100%",
@@ -84,22 +89,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingBottom: 35,
   },
-
   heroSection: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
     paddingBottom: 60,
-    backgroundColor: "#F0FAF6"
+    backgroundColor: "#F0FAF6",
   },
-
   brandName: {
     fontSize: 28,
     color: "#124E46",
     textAlign: "center",
     marginTop: 5,
   },
-
   title: {
     fontSize: 26,
     lineHeight: 36,
@@ -107,7 +109,6 @@ const styles = StyleSheet.create({
     textAlign: "center",
     marginTop: 20,
   },
-
   description: {
     fontSize: 14,
     lineHeight: 22,
@@ -115,13 +116,11 @@ const styles = StyleSheet.create({
     textAlign: "center",
     marginTop: 12,
   },
-
   buttonSection: {
     width: "100%",
     paddingTop: 24,
-    backgroundColor: "#F0FAF6"
+    backgroundColor: "#F0FAF6",
   },
-
   button: {
     paddingVertical: 16,
     paddingHorizontal: 24,
@@ -131,23 +130,19 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 10,
   },
-
   providerIcon: {
     width: 20,
     height: 20,
   },
-
   googleButton: {
     backgroundColor: "#FFFFFF",
     borderWidth: 1,
     borderColor: "#D8DFDB",
   },
-
   kakaoButton: {
     backgroundColor: "#FEE500",
     marginTop: 10,
   },
-
   buttonText: {
     color: "#19221E",
     fontSize: 16,

@@ -7,6 +7,7 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.Cookie;
 
 import lombok.RequiredArgsConstructor;
 
@@ -38,15 +39,36 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String authorizationHeader = request.getHeader("Authorization");
         String participantToken = request.getHeader("X-Participant-Token");
 
+        // accessToken 쿠키 확인
+        String accessToken = null;
+
+        if (request.getCookies() != null) {
+            for (Cookie cookie : request.getCookies()) {
+                if ("accessToken".equals(cookie.getName())) {
+                    accessToken = cookie.getValue();
+                    break;
+                }
+            }
+        }
+
+// Authorization 헤더 우선, 없으면 쿠키 사용
+        String jwtToken = null;
+
+        if (authorizationHeader != null && authorizationHeader.startsWith("Bearer ")) {
+            jwtToken = authorizationHeader.substring(7);
+        } else if (accessToken != null && !accessToken.isBlank()) {
+            jwtToken = accessToken;
+        }
+
         AuthPrincipal principal = null;
         String role = null;
 
-        if (authorizationHeader != null && authorizationHeader.startsWith("Bearer ")
-                && jwtTokenProvider.validateToken(authorizationHeader.substring(7))) {
+        if (jwtToken != null && jwtTokenProvider.validateToken(jwtToken)) {
 
-            // 로그인 사용자 (JWT 우선)
+            // 로그인 사용자 (JWT 헤더 또는 쿠키)
             Long userId = Long.valueOf(
-                    jwtTokenProvider.getUserId(authorizationHeader.substring(7)));
+                    jwtTokenProvider.getUserId(jwtToken));
+
             principal = AuthPrincipal.user(userId);
             role = "ROLE_USER";
 
@@ -57,6 +79,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             principal = meetingMembersRepository.findByParticipantToken(hashed)
                     .map(m -> AuthPrincipal.guest(m.getId(), m.getMeeting().getId()))
                     .orElse(null);
+
             role = "ROLE_GUEST";
         }
 

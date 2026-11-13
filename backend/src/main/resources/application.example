@@ -47,5 +47,5 @@ spring:
             user-name-attribute: id
 
 jwt:
-  secret: "change-me-to-a-random-string-of-32-chars-or-more"
+  secret:
   expiration: 3600000

@@ -1,11 +1,13 @@
+
 package com.example.gather.security;
 
 import com.example.gather.entity.Users;
 import com.example.gather.repository.UserRepository;
-import tools.jackson.databind.json.JsonMapper;
 
 import lombok.RequiredArgsConstructor;
 
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseCookie;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.security.oauth2.core.user.OAuth2User;
@@ -17,6 +19,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.util.Map;
 
 @Component
@@ -25,7 +28,6 @@ public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
 
     private final UserRepository userRepository;
     private final JwtTokenProvider jwtTokenProvider;
-    private final JsonMapper jsonMapper;
 
     @Override
     public void onAuthenticationSuccess(
@@ -71,17 +73,18 @@ public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
         String accessToken =
                 jwtTokenProvider.createToken(String.valueOf(user.getId()));
 
-        response.setStatus(HttpServletResponse.SC_OK);
-        response.setContentType("application/json;charset=UTF-8");
+        ResponseCookie cookie = ResponseCookie.from("accessToken", accessToken)
+                .httpOnly(true)
+                .secure(false) // localhost 개발 환경 전용
+                .path("/")
+                .sameSite("Lax")
+                .maxAge(Duration.ofDays(1))
+                .build();
 
-        jsonMapper.writeValue(
-                response.getWriter(),
-                Map.of(
-                        "accessToken", accessToken,
-                        "tokenType", "Bearer",
-                        "userId", user.getId()
-                )
-        );
+        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+
+        response.sendRedirect("http://localhost:8081/home");
     }
 }
+
 

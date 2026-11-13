@@ -1,5 +1,7 @@
+
 package com.example.gather.controller;
 
+import com.example.gather.dto.MeetingCreateRequest;
 import com.example.gather.dto.MeetingJoinRequest;
 import com.example.gather.dto.MeetingJoinResponse;
 import com.example.gather.entity.MeetingMembers;
@@ -9,6 +11,7 @@ import com.example.gather.repository.MeetingMembersRepository;
 import com.example.gather.repository.MeetingRepository;
 import com.example.gather.repository.UserRepository;
 import com.example.gather.security.AuthPrincipal;
+import com.example.gather.service.MeetingService;
 import com.example.gather.util.ParticipantTokenUtil;
 import lombok.RequiredArgsConstructor;
 
@@ -30,6 +33,7 @@ public class MeetingController {
     private final MeetingRepository meetingRepository;
     private final MeetingMembersRepository meetingMembersRepository;
     private final UserRepository userRepository;
+    private final MeetingService meetingService;
 
     // 비회원도 모임 목록 조회 가능
     @GetMapping
@@ -63,6 +67,19 @@ public class MeetingController {
         );
     }
 
+    // 모임 생성
+    @PostMapping
+    public ResponseEntity<?> create(
+            @RequestParam Long userId,
+            @RequestBody MeetingCreateRequest request) {
+        try {
+            Meetings meetings = meetingService.createMeeting(userId, request);
+            return ResponseEntity.ok(meetings);
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
+    }
+
     // 모임 참여 (로그인 / 비로그인 공통)
     @Transactional
     @PostMapping("/{meetingId}/join")
@@ -90,7 +107,7 @@ public class MeetingController {
                     new MeetingJoinResponse(member.getId(), false, null, null));
         }
 
-        // 2. 이 모임의 게스트 토큰을 이미 가진 경우: 중복 생성 방지
+        // 2. 기존 게스트 토큰이 있는 경우: 중복 생성 방지
         if (principal != null && principal.isGuest()
                 && meetingId.equals(principal.meetingId())) {
             MeetingMembers member = meetingMembersRepository.findById(principal.id())
@@ -121,6 +138,6 @@ public class MeetingController {
 
         return ResponseEntity.status(HttpStatus.CREATED).body(
                 new MeetingJoinResponse(
-                        guest.getId(), true, guest.getParticipantName(), rawToken)); // 응답에는 원본
+                        guest.getId(), true, guest.getParticipantName(), rawToken));
     }
 }

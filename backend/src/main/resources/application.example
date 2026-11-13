@@ -37,15 +37,19 @@ spring:
             scope:
               - email
               - profile
-            client-name: Google
 
-        provider:
-          kakao:
-            authorization-uri: https://kauth.kakao.com/oauth/authorize
-            token-uri: https://kauth.kakao.com/oauth/token
-            user-info-uri: https://kapi.kakao.com/v2/user/me
-            user-name-attribute: id
+  data:
+    redis:
+      host:
+      port: 6379
+      password:
+      ssl:
+        enabled: true
 
-jwt:
-  secret:
-  expiration: 3600000
+kakao:
+  map-rest-api-key:
+
+gather:
+  candidate:
+    max: 6
+    initial-radius: 3000

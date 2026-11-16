@@ -82,3 +82,5 @@
 
 /backend/application.yaml
 /backend/TestController.java
+
+/backend/src/main/resources/application.yml

@@ -3,7 +3,6 @@ import { useRouter } from "expo-router";
 import { Pressable, StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { AnimatedIcon } from "@/components/animated-icon";
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
 import { Image } from "expo-image";
@@ -22,7 +21,12 @@ export default function LoginScreen() {
       <ThemedView style={styles.container}>
         <SafeAreaView style={styles.safeArea}>
           <ThemedView style={styles.heroSection}>
-            <AnimatedIcon />
+            <Image
+              source={require("@/assets/images/gather_logo.png")}
+              style={styles.gatherLogo}
+              contentFit="contain"
+              accessibilityLabel="Gather 로고"
+            />
 
             <ThemedText type="title" style={styles.brandName}>
               Gather
@@ -95,6 +99,11 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingBottom: 60,
     backgroundColor: "#F0FAF6",
+  },
+  gatherLogo: {
+  width: 128,
+  height: 128,
+  borderRadius: 32,
   },
   brandName: {
     fontSize: 28,

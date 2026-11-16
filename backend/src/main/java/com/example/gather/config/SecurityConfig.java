@@ -6,17 +6,17 @@ import com.example.gather.service.CustomOAuth2UserService;
 
 import lombok.RequiredArgsConstructor;
 
-import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
-import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.authentication.logout.HttpStatusReturningLogoutSuccessHandler;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -76,6 +76,17 @@ public class SecurityConfig {
                         .successHandler(oAuth2LoginSuccessHandler)
                 )
 
+                // POST 요청에서 Gather 로그인 쿠키를 삭제
+                .logout(logout -> logout
+                        .logoutRequestMatcher(PathPatternRequestMatcher.pathPattern(
+                                HttpMethod.POST, "/api/auth/logout"
+                        ))
+                        .deleteCookies("accessToken")
+                        .logoutSuccessHandler(
+                                new HttpStatusReturningLogoutSuccessHandler(HttpStatus.NO_CONTENT)
+                        )
+                )
+
                 .addFilterBefore(
                         jwtAuthenticationFilter,
                         UsernamePasswordAuthenticationFilter.class
@@ -92,10 +103,8 @@ public class SecurityConfig {
         return http.build();
     }
 
-    // CORS 설정은 SecurityFilterChain 메서드 바깥에 선언
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
-
         CorsConfiguration config = new CorsConfiguration();
 
         config.setAllowedOrigins(List.of(
@@ -124,18 +133,4 @@ public class SecurityConfig {
 
         return source;
     }
-
-    @Bean
-    public ApplicationRunner checkOAuth2(
-            ClientRegistrationRepository repository
-    ) {
-        return args -> {
-            System.out.println(">>> GOOGLE: "
-                    + repository.findByRegistrationId("google"));
-
-            System.out.println(">>> KAKAO: "
-                    + repository.findByRegistrationId("kakao"));
-        };
-    }
 }
-

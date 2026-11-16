@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import type { ComponentProps } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { useMeetings } from "@/stores/meeting-store";
 
 // Ionicons에서 사용할 수 있는 아이콘 이름
 type IconName = ComponentProps<typeof Ionicons>["name"];
@@ -56,9 +57,24 @@ const features: {
 export default function MeetingManageScreen() {
   const router = useRouter();
 
-  // 이전 화면에서 전달한 일정 이름
-  const { title } = useLocalSearchParams<{ title?: string }>();
-  const meetingTitle = title?.trim() || "새 일정";
+  const params = useLocalSearchParams<{
+    meetingId?: string | string[];
+    title?: string | string[];
+  }>();
+
+  const meetingId = Array.isArray(params.meetingId)
+    ? params.meetingId[0]
+    : params.meetingId;
+
+  const title = Array.isArray(params.title)
+    ? params.title[0]
+    : params.title;
+
+  const meetings = useMeetings();
+  const meeting = meetings.find((item) => item.id === meetingId);
+
+  const meetingTitle = meeting?.title ?? (title?.trim() || "새 일정");
+  const participantCount = meeting?.participantCount ?? 1;
 
   // 이전 화면으로 이동하고, 이전 화면이 없으면 홈으로 이동
   function goBack() {
@@ -73,10 +89,34 @@ export default function MeetingManageScreen() {
   function openRegion() {
     router.push({
       pathname: "/meetingregion",
-      params: { title: meetingTitle },
+      params: {
+        title: meetingTitle,
+        ...(meetingId ? { meetingId } : {}),
+      },
     });
   }
+  if (meetingId && !meeting) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.content}>
+          <Text style={styles.title}>일정을 찾을 수 없어요.</Text>
 
+          <Text style={styles.participantText}>
+          현재 일정은 임시 저장되어 새로고침하면 사라져요.
+          홈에서 다시 만들어 주세요.
+          </Text>
+
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.replace("/home")}
+            style={{ marginTop: 20, paddingVertical: 12 }}
+          >
+            <Text style={styles.actionText}>홈으로 돌아가기</Text>
+          </Pressable>
+        </View>
+      </SafeAreaView>
+    );
+  }
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView
@@ -108,7 +148,9 @@ export default function MeetingManageScreen() {
           </View>
 
           <Text style={styles.meetingTitle}>{meetingTitle}</Text>
-          <Text style={styles.participantText}>참여자 1명</Text>
+          <Text style={styles.participantText}>
+            참여자 {participantCount}명
+          </Text>
         </View>
 
         {/* 날짜·시간과 만남 지역의 현재 상태 */}

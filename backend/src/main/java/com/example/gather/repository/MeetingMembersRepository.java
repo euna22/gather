@@ -17,4 +17,6 @@ public interface MeetingMembersRepository extends JpaRepository<MeetingMembers, 
     Optional<MeetingMembers> findByParticipantToken(String participantToken);
 
     Optional<MeetingMembers> findByMeeting_IdAndUser_Id(Long meetingId, Long userId);
+
+    boolean existsByMeeting_idAndUser_id(Long meetingId, Long userId);
 }

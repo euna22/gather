@@ -8,7 +8,7 @@ import com.example.gather.entity.MeetingMembers;
 import com.example.gather.entity.Meetings;
 import com.example.gather.entity.Users;
 import com.example.gather.repository.MeetingMembersRepository;
-import com.example.gather.repository.MeetingRepository;
+import com.example.gather.repository.MeetingsRepository;
 import com.example.gather.repository.UserRepository;
 import com.example.gather.security.AuthPrincipal;
 import com.example.gather.service.MeetingService;
@@ -30,7 +30,7 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class MeetingController {
 
-    private final MeetingRepository meetingRepository;
+    private final MeetingsRepository meetingsRepository;
     private final MeetingMembersRepository meetingMembersRepository;
     private final UserRepository userRepository;
     private final MeetingService meetingService;
@@ -39,7 +39,7 @@ public class MeetingController {
     @GetMapping
     public List<Map<String, Object>> getMeetings() {
 
-        return meetingRepository.findAll()
+        return meetingsRepository.findAll()
                 .stream()
                 .map(meeting -> Map.<String, Object>of(
                         "meetingId", meeting.getId(),
@@ -54,7 +54,7 @@ public class MeetingController {
     public Map<String, Object> getMeeting(
             @PathVariable Long meetingId) {
 
-        Meetings meeting = meetingRepository.findById(meetingId)
+        Meetings meeting = meetingsRepository.findById(meetingId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
                         "모임을 찾을 수 없습니다."
@@ -88,7 +88,7 @@ public class MeetingController {
             @RequestBody(required = false) MeetingJoinRequest request,
             @AuthenticationPrincipal AuthPrincipal principal) {
 
-        Meetings meeting = meetingRepository.findById(meetingId)
+        Meetings meeting = meetingsRepository.findById(meetingId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "모임을 찾을 수 없습니다."));
 

@@ -12,4 +12,5 @@ public class CandidateUpdateRequest {
     private String regionName;
     private BigDecimal latitude;
     private BigDecimal longitude;
+    private Boolean isRecommendation = false;
 }

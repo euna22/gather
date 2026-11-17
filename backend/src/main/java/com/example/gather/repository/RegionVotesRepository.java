@@ -1,0 +1,18 @@
+package com.example.gather.repository;
+
+import com.example.gather.entity.RegionVotes;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+import java.util.List;
+import java.util.Optional;
+
+public interface RegionVotesRepository extends JpaRepository<RegionVotes, Long> {
+
+    Optional<RegionVotes> findByMeeting_IdAndUser_Id(Long meetingId, Long userId);
+
+    List<RegionVotes> findAllByMeeting_Id(Long meetingId);
+
+    long countByMeeting_Id(Long meetingId);
+
+    long countByMeeting_IdAndRegion_Id(Long meetingId, Long regionId);
+}

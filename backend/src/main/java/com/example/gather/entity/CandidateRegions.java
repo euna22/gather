@@ -7,6 +7,8 @@ import java.math.BigDecimal;
 
 @Entity
 @Table(name = "candidate_regions")
+@Builder
+@AllArgsConstructor
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class CandidateRegions {
@@ -34,4 +36,20 @@ public class CandidateRegions {
 
     @Column(name = "is_recommendation", nullable = false)
     private Boolean isRecommendation;
+
+    public void updateRegion(String regionName, BigDecimal latitude, BigDecimal longitude, Boolean isRecommendation) {
+        if(regionName != null) {
+            this.regionName = regionName;
+        }
+        if(latitude != null) {
+            this.latitude = latitude;
+        }
+        if(longitude != null) {
+            this.longitude = longitude;
+        }
+        if(isRecommendation != null) {
+            this.isRecommendation = isRecommendation;
+            this.recommendationRank = null;
+        }
+    }
 }

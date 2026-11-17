@@ -31,6 +31,16 @@ public class RegionVotes {
     @Column(name = "created_at")
     private LocalDateTime createdAt;
 
+    public RegionVotes(Meetings meeting, Users user, CandidateRegions region) {
+        this.meeting = meeting;
+        this.user = user;
+        this.region = region;
+    }
+
+    public void changeRegion(CandidateRegions region) {
+        this.region = region;
+    }
+
     @PrePersist
     protected void onCreate() {
         this.createdAt = LocalDateTime.now();

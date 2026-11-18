@@ -1,18 +1,21 @@
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import {
-  Alert,
-  Platform,
   Pressable,
   ScrollView,
-  StatusBar,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
-// 기존 화면과 공통으로 사용하는 색상
+import {
+  removeRegionCandidate,
+  useRegionCandidates,
+} from "@/stores/region-candidate-store";
+
 const COLORS = {
   background: "#F0FAF6",
   white: "#FFFFFF",
@@ -26,45 +29,114 @@ const COLORS = {
 export default function MeetingRegionScreen() {
   const router = useRouter();
 
-  // 이전 화면에서 전달받은 일정 이름
-  const { title } = useLocalSearchParams<{ title?: string }>();
+  const params = useLocalSearchParams<{
+    meetingId?: string | string[];
+    title?: string | string[];
+  }>();
+
+  const meetingId = Array.isArray(params.meetingId)
+    ? params.meetingId[0]
+    : params.meetingId;
+
+  const title = Array.isArray(params.title)
+    ? params.title[0]
+    : params.title;
+
   const meetingTitle = title?.trim() || "새 일정";
+  const candidates = useRegionCandidates(meetingId);
 
-  // 직접 등록할 지역의 검색어
   const [regionQuery, setRegionQuery] = useState("");
+  const [searchMessage, setSearchMessage] = useState("");
+  const [voteMessage, setVoteMessage] = useState("");
 
-  // 일정 관리 화면으로 돌아가기
   function goBack() {
     if (router.canGoBack()) {
       router.back();
       return;
     }
 
-    router.replace({
-      pathname: "/meetingmanage",
-      params: { title: meetingTitle },
-    });
-  }
-
-  // 지역 검색: 검색 API 연결 전 안내
-  function searchRegion() {
-    if (!regionQuery.trim()) {
-      Alert.alert("지역 검색", "검색할 지역 이름을 입력해 주세요.");
+    if (!meetingId) {
+      router.replace("/home");
       return;
     }
 
-    Alert.alert("지역 검색", "지역 검색 기능 연결 예정입니다.");
+    router.replace({
+      pathname: "/meetingmanage",
+      params: {
+        meetingId,
+        title: meetingTitle,
+      },
+    });
+  }
+
+  function openRecommendation() {
+    if (!meetingId) {
+      return;
+    }
+
+    router.push({
+      pathname: "/recommendtest",
+      params: {
+        meetingId,
+        title: meetingTitle,
+      },
+    });
+  }
+
+  function searchRegion() {
+    if (!regionQuery.trim()) {
+      setSearchMessage("검색할 지역 이름을 입력해 주세요.");
+      return;
+    }
+
+    setSearchMessage(
+      "직접 지역 검색은 연결 준비 중이에요. 아래 추천 기능에서 후보를 추가해 주세요.",
+    );
+  }
+
+  function removeCandidate(regionName: string) {
+    if (!meetingId) {
+      return;
+    }
+
+    removeRegionCandidate(meetingId, regionName);
+    setVoteMessage("");
+  }
+
+  if (!meetingId) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.content}>
+          <Text style={styles.headerTitle}>
+            모임 정보가 없어요.
+          </Text>
+
+          <Text style={styles.description}>
+            홈에서 모임을 선택한 뒤 만남 지역 관리로 들어와 주세요.
+          </Text>
+
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.replace("/home")}
+            style={styles.voteButton}
+          >
+            <Text style={styles.voteButtonText}>
+              홈으로 돌아가기
+            </Text>
+          </Pressable>
+        </View>
+      </SafeAreaView>
+    );
   }
 
   return (
-    <View style={styles.container}>
+    <SafeAreaView style={styles.container}>
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        {/* 뒤로 가기와 화면 제목 */}
         <View style={styles.header}>
           <Pressable
             accessibilityRole="button"
@@ -72,18 +144,30 @@ export default function MeetingRegionScreen() {
             onPress={goBack}
             style={styles.backButton}
           >
-            <View style={styles.chevron} />
+            <Ionicons
+              name="chevron-back"
+              size={24}
+              color={COLORS.primary}
+            />
           </Pressable>
 
-          <Text style={styles.headerTitle}>만남 지역 관리</Text>
+          <Text style={styles.headerTitle}>
+            만남 지역 관리
+          </Text>
         </View>
 
-        <Text style={styles.meetingTitle}>{meetingTitle}</Text>
+        <Text style={styles.meetingTitle}>
+          {meetingTitle}
+        </Text>
 
-        {/* 원하는 지역 직접 등록 */}
         <View style={styles.section}>
-          <Text style={styles.sectionLabel}>방식 1 · 출발지 입력 없이</Text>
-          <Text style={styles.sectionTitle}>원하는 지역 직접 등록</Text>
+          <Text style={styles.sectionLabel}>
+            방식 1 · 출발지 입력 없이
+          </Text>
+
+          <Text style={styles.sectionTitle}>
+            원하는 지역 직접 등록
+          </Text>
 
           <View style={styles.searchBox}>
             <TextInput
@@ -92,7 +176,10 @@ export default function MeetingRegionScreen() {
               placeholder="지역이나 역 이름 검색"
               placeholderTextColor={COLORS.secondaryText}
               value={regionQuery}
-              onChangeText={setRegionQuery}
+              onChangeText={(text) => {
+                setRegionQuery(text);
+                setSearchMessage("");
+              }}
               returnKeyType="search"
               onSubmitEditing={searchRegion}
             />
@@ -103,95 +190,179 @@ export default function MeetingRegionScreen() {
               onPress={searchRegion}
               style={styles.searchButton}
             >
-              <Text style={styles.searchButtonText}>검색</Text>
+              <Text style={styles.searchButtonText}>
+                검색
+              </Text>
             </Pressable>
           </View>
 
           <Text style={styles.inputHint}>
             검색 결과에서 원하는 지역을 후보로 추가해요.
           </Text>
+
+          {searchMessage !== "" && (
+            <Text style={styles.noticeText}>
+              {searchMessage}
+            </Text>
+          )}
         </View>
 
-        {/* 지역 후보 목록: 현재는 후보가 없는 초기 상태 */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
-            <Text style={styles.candidateTitle}>지역 후보</Text>
+            <Text style={styles.candidateTitle}>
+              지역 후보
+            </Text>
 
             <View style={styles.badge}>
-              <Text style={styles.badgeText}>0개</Text>
+              <Text style={styles.badgeText}>
+                {candidates.length}개
+              </Text>
             </View>
           </View>
 
-          <View style={styles.emptyCard}>
-            <Text style={styles.emptyTitle}>
-              아직 등록된 지역 후보가 없어요.
-            </Text>
-            <Text style={styles.emptyDescription}>
-              원하는 지역을 검색하거나 아래에서 추천받아 보세요.
-            </Text>
-          </View>
+          {candidates.length === 0 ? (
+            <View style={styles.emptyCard}>
+              <Text style={styles.emptyTitle}>
+                아직 등록된 지역 후보가 없어요.
+              </Text>
+
+              <Text style={styles.emptyDescription}>
+                아래에서 추천받고 원하는 지역을 후보로 추가해 보세요.
+              </Text>
+            </View>
+          ) : (
+            candidates.map((candidate) => (
+              <View
+                key={candidate.regionName}
+                style={styles.candidateCard}
+              >
+                <View style={styles.iconBox}>
+                  <Ionicons
+                    name="location-outline"
+                    size={24}
+                    color={COLORS.primary}
+                  />
+                </View>
+
+                <View style={styles.candidateBody}>
+                  <Text style={styles.candidateName}>
+                    {candidate.regionName}
+                  </Text>
+
+                  <Text style={styles.candidateDescription}>
+                    추천 결과에서 추가한 지역
+                  </Text>
+                </View>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${candidate.regionName} 후보 삭제`}
+                  onPress={() =>
+                    removeCandidate(candidate.regionName)
+                  }
+                  style={styles.removeButton}
+                >
+                  <Ionicons
+                    name="close-outline"
+                    size={23}
+                    color={COLORS.secondaryText}
+                  />
+                </Pressable>
+              </View>
+            ))
+          )}
         </View>
 
-        {/* 출발지와 선호도를 활용한 지역 추천 */}
         <View style={styles.section}>
-          <Text style={styles.sectionLabel}>방식 2 · 선택 사항</Text>
-          <Text style={styles.sectionTitle}>이동 조건으로 추천받기</Text>
+          <Text style={styles.sectionLabel}>
+            방식 2 · 선택 사항
+          </Text>
+
+          <Text style={styles.sectionTitle}>
+            이동 조건으로 추천받기
+          </Text>
 
           <View style={styles.recommendationCard}>
             <View style={styles.recommendationHeader}>
               <View style={styles.iconBox}>
-                <Text style={styles.recommendationIcon}>✦</Text>
+                <Ionicons
+                  name="sparkles-outline"
+                  size={24}
+                  color={COLORS.primary}
+                />
               </View>
 
-              <Text style={styles.cardTitle}>참여자에게 맞는 지역 추천</Text>
+              <Text style={styles.cardTitle}>
+                참여자에게 맞는 지역 추천
+              </Text>
             </View>
 
             <Text style={styles.description}>
-              추천을 이용할 때 출발지와 이동 선호도를 입력해요.
-              참여자들의 이동 시간, 환승 횟수, 교통비를 비교해요.
+              참여자들의 출발지와 이동 선호도를 입력하고,
+              추천 결과에서 원하는 지역을 후보로 추가해요.
             </Text>
 
             <Pressable
               accessibilityRole="button"
-              onPress={() => router.push("/recommendtest")}
+              onPress={openRecommendation}
               style={styles.recommendButton}
             >
-            <Text style={styles.recommendButtonText}>추천 시작</Text>
-            <Text style={styles.forwardArrow}>›</Text>
+              <Text style={styles.recommendButtonText}>
+                추천 시작
+              </Text>
+
+              <Ionicons
+                name="chevron-forward"
+                size={19}
+                color={COLORS.primary}
+              />
             </Pressable>
           </View>
         </View>
 
-        {/* 등록한 지역 후보로 투표 설정 */}
         <Pressable
           accessibilityRole="button"
+          accessibilityState={{
+            disabled: candidates.length === 0,
+          }}
+          disabled={candidates.length === 0}
           onPress={() =>
-            Alert.alert("지역 투표", "지역 투표 설정 화면 연결 예정입니다.")
+            setVoteMessage("지역 투표 설정 화면은 연결 준비 중이에요.")
           }
-          style={styles.voteButton}
+          style={[
+            styles.voteButton,
+            candidates.length === 0 && styles.disabledButton,
+          ]}
         >
-          <Text style={styles.voteButtonText}>등록 후보로 투표 설정</Text>
+          <Text style={styles.voteButtonText}>
+            등록 후보로 투표 설정
+          </Text>
         </Pressable>
 
-        {/* 일정 관리 화면으로 복귀 */}
+        {voteMessage !== "" && (
+          <Text style={styles.noticeText}>
+            {voteMessage}
+          </Text>
+        )}
+
         <Pressable
           accessibilityRole="button"
           onPress={goBack}
           style={styles.returnButton}
         >
-          <Text style={styles.returnButtonText}>일정 관리로 돌아가기</Text>
+          <Text style={styles.returnButtonText}>
+            일정 관리로 돌아가기
+          </Text>
         </Pressable>
       </ScrollView>
-    </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  // 화면 배경과 콘텐츠 영역
   container: {
     flex: 1,
     backgroundColor: COLORS.background,
-    paddingTop: Platform.OS === "android" ? (StatusBar.currentHeight ?? 0) : 0,
   },
   scroll: {
     flex: 1,
@@ -203,8 +374,6 @@ const styles = StyleSheet.create({
     padding: 20,
     paddingBottom: 32,
   },
-
-  // 뒤로 가기와 화면 제목
   header: {
     flexDirection: "row",
     alignItems: "center",
@@ -216,14 +385,6 @@ const styles = StyleSheet.create({
     height: 44,
     justifyContent: "center",
     alignItems: "center",
-  },
-  chevron: {
-    width: 10,
-    height: 10,
-    borderLeftWidth: 2,
-    borderBottomWidth: 2,
-    borderColor: COLORS.primary,
-    transform: [{ rotate: "45deg" }],
   },
   headerTitle: {
     flex: 1,
@@ -237,8 +398,6 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     color: COLORS.secondaryText,
   },
-
-  // 각 기능 영역의 제목과 간격
   section: {
     marginTop: 28,
   },
@@ -256,8 +415,6 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: COLORS.text,
   },
-
-  // 지역 검색 입력창
   searchBox: {
     flexDirection: "row",
     alignItems: "center",
@@ -297,8 +454,12 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     color: COLORS.secondaryText,
   },
-
-  // 지역 후보 제목과 개수
+  noticeText: {
+    marginTop: 10,
+    fontSize: 12,
+    lineHeight: 19,
+    color: COLORS.primary,
+  },
   sectionHeader: {
     flexDirection: "row",
     alignItems: "center",
@@ -323,8 +484,6 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     color: COLORS.primary,
   },
-
-  // 지역 후보가 없을 때의 안내
   emptyCard: {
     padding: 20,
     borderWidth: 1,
@@ -344,8 +503,39 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     color: COLORS.secondaryText,
   },
-
-  // 지역 추천 카드
+  candidateCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    padding: 16,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 20,
+    backgroundColor: COLORS.white,
+  },
+  candidateBody: {
+    flex: 1,
+    minWidth: 0,
+  },
+  candidateName: {
+    fontSize: 16,
+    lineHeight: 24,
+    fontWeight: "700",
+    color: COLORS.text,
+  },
+  candidateDescription: {
+    marginTop: 4,
+    fontSize: 11,
+    lineHeight: 18,
+    color: COLORS.secondaryText,
+  },
+  removeButton: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   recommendationCard: {
     padding: 16,
     borderWidth: 1,
@@ -365,10 +555,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: COLORS.mint,
-  },
-  recommendationIcon: {
-    fontSize: 26,
-    color: COLORS.primary,
   },
   cardTitle: {
     flex: 1,
@@ -398,13 +584,6 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: COLORS.primary,
   },
-  forwardArrow: {
-    fontSize: 24,
-    lineHeight: 26,
-    color: COLORS.primary,
-  },
-
-  // 투표 설정 버튼
   voteButton: {
     marginTop: 24,
     paddingVertical: 16,
@@ -413,14 +592,15 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     backgroundColor: COLORS.primary,
   },
+  disabledButton: {
+    opacity: 0.5,
+  },
   voteButtonText: {
     fontSize: 16,
     fontWeight: "700",
     color: COLORS.white,
   },
-
-  // 일정 관리 복귀 버튼
-  returnButton: {   
+  returnButton: {
     marginTop: 8,
     paddingVertical: 16,
     alignItems: "center",

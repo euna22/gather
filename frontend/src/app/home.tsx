@@ -1,13 +1,19 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import { Alert, Pressable, ScrollView, StyleSheet } from "react-native";
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useMeetings } from "@/stores/meeting-store";
 
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { useMyMeetings } from "@/hooks/use-my-meetings";
 
 const COLORS = {
   background: "#F0FAF6",
@@ -23,7 +29,13 @@ const COLORS = {
 export default function HomeScreen() {
   const router = useRouter();
   const { user, loading, error } = useCurrentUser();
-  const meetings = useMeetings();
+
+  const {
+    meetings,
+    loading: meetingsLoading,
+    error: meetingsError,
+    reload,
+  } = useMyMeetings();
 
   const userName = user?.name?.trim();
 
@@ -42,7 +54,6 @@ export default function HomeScreen() {
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        {/* 상단 로고와 내 정보 버튼 */}
         <ThemedView style={styles.header}>
           <ThemedView style={styles.brand}>
             <Image
@@ -51,7 +62,9 @@ export default function HomeScreen() {
               contentFit="contain"
             />
 
-            <ThemedText style={styles.brandName}>Gather</ThemedText>
+            <ThemedText style={styles.brandName}>
+              Gather
+            </ThemedText>
           </ThemedView>
 
           <Pressable
@@ -68,12 +81,15 @@ export default function HomeScreen() {
           </Pressable>
         </ThemedView>
 
-        {/* 로그인한 사용자 이름과 인사말 */}
         <ThemedView style={styles.greetingSection}>
-          <ThemedText style={styles.greeting}>{greeting}</ThemedText>
+          <ThemedText style={styles.greeting}>
+            {greeting}
+          </ThemedText>
 
           {error && (
-            <ThemedText style={styles.errorText}>{error}</ThemedText>
+            <ThemedText style={styles.errorText}>
+              {error}
+            </ThemedText>
           )}
 
           <ThemedText style={styles.title}>
@@ -81,7 +97,6 @@ export default function HomeScreen() {
           </ThemedText>
         </ThemedView>
 
-        {/* 주요 기능 카드 */}
         <ThemedView style={styles.featureRow}>
           <Pressable
             accessibilityRole="button"
@@ -98,7 +113,9 @@ export default function HomeScreen() {
               />
             </ThemedView>
 
-            <ThemedText style={styles.featureTitle}>관심 장소</ThemedText>
+            <ThemedText style={styles.featureTitle}>
+              관심 장소
+            </ThemedText>
 
             <ThemedText style={styles.featureDescription}>
               저장한 장소를 검색하고 관리해요.
@@ -113,9 +130,7 @@ export default function HomeScreen() {
 
           <Pressable
             accessibilityRole="button"
-            onPress={() =>
-              Alert.alert("약속 잡기", "약속 만들기 화면 연결 예정.")
-            }
+            onPress={() => router.push("/makemeeting")}
             style={styles.featureCard}
           >
             <ThemedView style={styles.iconBox}>
@@ -126,7 +141,9 @@ export default function HomeScreen() {
               />
             </ThemedView>
 
-            <ThemedText style={styles.featureTitle}>약속 잡기</ThemedText>
+            <ThemedText style={styles.featureTitle}>
+              약속 잡기
+            </ThemedText>
 
             <ThemedText style={styles.featureDescription}>
               친구들과 일정과 만남 지역을 정해요.
@@ -140,7 +157,6 @@ export default function HomeScreen() {
           </Pressable>
         </ThemedView>
 
-        {/* 진행 중인 약속 */}
         <ThemedView style={styles.sectionHeader}>
           <ThemedText style={styles.sectionTitle}>
             진행 중인 약속
@@ -148,53 +164,102 @@ export default function HomeScreen() {
 
           <ThemedView style={styles.badge}>
             <ThemedText style={styles.badgeText}>
-              {meetings.length}개
+              {meetingsLoading || meetingsError
+                ? "—"
+                : `${meetings.length}개`}
             </ThemedText>
           </ThemedView>
         </ThemedView>
-        
-        {meetings.map((meeting) => (
-          <Pressable
-            key={meeting.id}
-            accessibilityRole="button"
-            accessibilityLabel={`${meeting.title} 일정 관리 열기`}
-            onPress={() =>
-              router.push({
-                pathname: "/meetingmanage",
-                params: {
-                  meetingId: meeting.id,
-                  title: meeting.title,
-                },
-              })
-            }
-            style={styles.meetingCard}
-          >
-            <ThemedView style={styles.iconBox}>
+
+        {meetingsLoading && (
+          <ThemedView style={styles.statusCard}>
+            <ActivityIndicator color={COLORS.primary} />
+
+            <ThemedText style={styles.statusText}>
+              모임 목록을 불러오는 중이에요.
+            </ThemedText>
+          </ThemedView>
+        )}
+
+        {!meetingsLoading && meetingsError && (
+          <ThemedView style={styles.statusCard}>
+            <ThemedText
+              accessibilityRole="alert"
+              style={styles.errorText}
+            >
+              {meetingsError}
+            </ThemedText>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={reload}
+              style={styles.retryButton}
+            >
+              <ThemedText style={styles.retryText}>
+                다시 불러오기
+              </ThemedText>
+            </Pressable>
+          </ThemedView>
+        )}
+
+        {!meetingsLoading &&
+          !meetingsError &&
+          meetings.length === 0 && (
+            <ThemedView style={styles.statusCard}>
+              <ThemedText style={styles.statusText}>
+                아직 참여한 모임이 없어요.
+              </ThemedText>
+
+              <ThemedText style={styles.statusText}>
+                새 약속을 만들어 보세요.
+              </ThemedText>
+            </ThemedView>
+          )}
+
+        {!meetingsLoading &&
+          !meetingsError &&
+          meetings.map((meeting) => (
+            <Pressable
+              key={meeting.id}
+              accessibilityRole="button"
+              accessibilityLabel={`${meeting.title} 일정 관리 열기`}
+              onPress={() =>
+                router.push({
+                  pathname: "/meetingmanage",
+                  params: {
+                    meetingId: meeting.id,
+                    title: meeting.title,
+                  },
+                })
+              }
+              style={styles.meetingCard}
+            >
+              <ThemedView style={styles.iconBox}>
+                <Ionicons
+                  name="calendar-outline"
+                  size={24}
+                  color={COLORS.primary}
+                />
+              </ThemedView>
+
+              <ThemedView style={styles.meetingCardBody}>
+                <ThemedText style={styles.meetingCardTitle}>
+                  {meeting.title}
+                </ThemedText>
+
+                <ThemedText style={styles.meetingCardDescription}>
+                  참여자 {meeting.participantCount}명
+                </ThemedText>
+              </ThemedView>
+
               <Ionicons
-                name="calendar-outline"
-                size={24}
+                name="chevron-forward"
+                size={20}
                 color={COLORS.primary}
               />
-            </ThemedView>
+            </Pressable>
+          ))}
 
-            <ThemedView style={styles.meetingCardBody}>
-              <ThemedText style={styles.meetingCardTitle}>
-                {meeting.title}
-              </ThemedText>
-
-              <ThemedText style={styles.meetingCardDescription}>
-                참여자 {meeting.participantCount}명 · 날짜·지역 미정
-              </ThemedText>
-            </ThemedView>
-
-            <Ionicons
-              name="chevron-forward"
-              size={20}
-              color={COLORS.primary}
-            />
-          </Pressable>
-        ))}
-        {/* 새 약속 만들기 */}
         <Pressable
           accessibilityRole="button"
           onPress={() => router.push("/makemeeting")}
@@ -207,11 +272,13 @@ export default function HomeScreen() {
           </ThemedText>
         </Pressable>
 
-        {/* 초대 링크로 참여 */}
         <Pressable
           accessibilityRole="button"
           onPress={() =>
-            Alert.alert("초대 링크로 참여", "초대 링크로 참여화면 연결 예정.")
+            Alert.alert(
+              "초대 링크로 참여",
+              "초대 링크로 참여 화면 연결 예정.",
+            )
           }
           style={styles.joinButton}
         >
@@ -223,7 +290,6 @@ export default function HomeScreen() {
         </Pressable>
       </ScrollView>
 
-      {/* 하단 메뉴 */}
       <ThemedView style={styles.bottomNav}>
         <Pressable
           accessibilityRole="button"
@@ -231,8 +297,15 @@ export default function HomeScreen() {
           style={styles.navItem}
           onPress={() => Alert.alert("약속", "현재 화면.")}
         >
-          <Ionicons name="home-outline" size={24} color={COLORS.primary} />
-          <ThemedText style={styles.activeNavText}>약속</ThemedText>
+          <Ionicons
+            name="home-outline"
+            size={24}
+            color={COLORS.primary}
+          />
+
+          <ThemedText style={styles.activeNavText}>
+            약속
+          </ThemedText>
         </Pressable>
 
         <Pressable
@@ -245,7 +318,10 @@ export default function HomeScreen() {
             size={24}
             color={COLORS.secondaryText}
           />
-          <ThemedText style={styles.navText}>관심 장소</ThemedText>
+
+          <ThemedText style={styles.navText}>
+            관심 장소
+          </ThemedText>
         </Pressable>
 
         <Pressable
@@ -258,7 +334,10 @@ export default function HomeScreen() {
             size={24}
             color={COLORS.secondaryText}
           />
-          <ThemedText style={styles.navText}>내 정보</ThemedText>
+
+          <ThemedText style={styles.navText}>
+            내 정보
+          </ThemedText>
         </Pressable>
       </ThemedView>
     </SafeAreaView>
@@ -266,35 +345,6 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-meetingCard: {
-  flexDirection: "row",
-  alignItems: "center",
-  gap: 12,
-  marginBottom: 12,
-  padding: 16,
-  borderRadius: 20,
-  borderWidth: 1,
-  borderColor: COLORS.border,
-  backgroundColor: COLORS.white,
-},
-meetingCardBody: {
-  flex: 1,
-  minWidth: 0,
-  backgroundColor: COLORS.white,
-},
-meetingCardTitle: {
-  fontSize: 17,
-  lineHeight: 25,
-  fontWeight: "700",
-  color: COLORS.text,
-},
-meetingCardDescription: {
-  marginTop: 6,
-  fontSize: 12,
-  lineHeight: 19,
-  color: COLORS.secondaryText,
-},
-  // 화면 배경과 콘텐츠
   container: {
     flex: 1,
     backgroundColor: COLORS.background,
@@ -310,8 +360,6 @@ meetingCardDescription: {
     paddingTop: 16,
     paddingBottom: 24,
   },
-
-  // 상단 로고와 내 정보 버튼
   header: {
     flexDirection: "row",
     alignItems: "center",
@@ -341,8 +389,6 @@ meetingCardDescription: {
     alignItems: "center",
     justifyContent: "center",
   },
-
-  // 사용자 인사말
   greetingSection: {
     marginTop: 30,
     marginBottom: 22,
@@ -366,8 +412,6 @@ meetingCardDescription: {
     fontWeight: "700",
     color: COLORS.text,
   },
-
-  // 주요 기능 카드
   featureRow: {
     flexDirection: "row",
     gap: 12,
@@ -416,8 +460,6 @@ meetingCardDescription: {
     fontWeight: "600",
     color: COLORS.primary,
   },
-
-  // 진행 중인 약속
   sectionHeader: {
     flexDirection: "row",
     alignItems: "center",
@@ -431,8 +473,63 @@ meetingCardDescription: {
     lineHeight: 28,
     color: COLORS.text,
   },
-
-  // 새 약속 만들기 버튼
+  statusCard: {
+    alignItems: "center",
+    gap: 8,
+    padding: 20,
+    marginBottom: 12,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.white,
+  },
+  statusText: {
+    fontSize: 13,
+    lineHeight: 20,
+    color: COLORS.secondaryText,
+    textAlign: "center",
+  },
+  retryButton: {
+    marginTop: 4,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: COLORS.mint,
+  },
+  retryText: {
+    fontSize: 13,
+    lineHeight: 20,
+    fontWeight: "700",
+    color: COLORS.primary,
+  },
+  meetingCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    marginBottom: 12,
+    padding: 16,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.white,
+  },
+  meetingCardBody: {
+    flex: 1,
+    minWidth: 0,
+    backgroundColor: COLORS.white,
+  },
+  meetingCardTitle: {
+    fontSize: 17,
+    lineHeight: 25,
+    fontWeight: "700",
+    color: COLORS.text,
+  },
+  meetingCardDescription: {
+    marginTop: 6,
+    fontSize: 12,
+    lineHeight: 19,
+    color: COLORS.secondaryText,
+  },
   createButton: {
     flexDirection: "row",
     alignItems: "center",
@@ -447,8 +544,6 @@ meetingCardDescription: {
     fontWeight: "700",
     color: COLORS.white,
   },
-
-  // 초대 링크로 참여 버튼
   joinButton: {
     flexDirection: "row",
     alignItems: "center",
@@ -464,8 +559,6 @@ meetingCardDescription: {
     fontWeight: "700",
     color: COLORS.text,
   },
-
-  // 하단 메뉴
   bottomNav: {
     flexDirection: "row",
     paddingTop: 12,

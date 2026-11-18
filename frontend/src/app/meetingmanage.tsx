@@ -1,14 +1,20 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { ComponentProps } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useMeetings } from "@/stores/meeting-store";
 
-// Ionicons에서 사용할 수 있는 아이콘 이름
+import { useMeeting } from "@/hooks/use-my-meetings";
+
 type IconName = ComponentProps<typeof Ionicons>["name"];
 
-// 기존 화면과 공통으로 사용하는 색상
 const COLORS = {
   background: "#F0FAF6",
   white: "#FFFFFF",
@@ -17,9 +23,9 @@ const COLORS = {
   border: "#D5E8E0",
   text: "#19221E",
   secondaryText: "#68756F",
+  error: "#A43737",
 };
 
-// 일정 관리 기능 카드
 const features: {
   title: string;
   description: string;
@@ -59,24 +65,14 @@ export default function MeetingManageScreen() {
 
   const params = useLocalSearchParams<{
     meetingId?: string | string[];
-    title?: string | string[];
   }>();
 
   const meetingId = Array.isArray(params.meetingId)
     ? params.meetingId[0]
     : params.meetingId;
 
-  const title = Array.isArray(params.title)
-    ? params.title[0]
-    : params.title;
+  const { meeting, loading, error, reload } = useMeeting(meetingId);
 
-  const meetings = useMeetings();
-  const meeting = meetings.find((item) => item.id === meetingId);
-
-  const meetingTitle = meeting?.title ?? (title?.trim() || "새 일정");
-  const participantCount = meeting?.participantCount ?? 1;
-
-  // 이전 화면으로 이동하고, 이전 화면이 없으면 홈으로 이동
   function goBack() {
     if (router.canGoBack()) {
       router.back();
@@ -85,45 +81,26 @@ export default function MeetingManageScreen() {
     }
   }
 
-  // 일정 이름을 전달하며 만남 지역 관리 화면으로 이동
   function openRegion() {
+    if (!meeting) {
+      return;
+    }
+
     router.push({
       pathname: "/meetingregion",
       params: {
-        title: meetingTitle,
-        ...(meetingId ? { meetingId } : {}),
+        meetingId: meeting.id,
+        title: meeting.title,
       },
     });
   }
-  if (meetingId && !meeting) {
-    return (
-      <SafeAreaView style={styles.container}>
-        <View style={styles.content}>
-          <Text style={styles.title}>일정을 찾을 수 없어요.</Text>
 
-          <Text style={styles.participantText}>
-          현재 일정은 임시 저장되어 새로고침하면 사라져요.
-          홈에서 다시 만들어 주세요.
-          </Text>
-
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => router.replace("/home")}
-            style={{ marginTop: 20, paddingVertical: 12 }}
-          >
-            <Text style={styles.actionText}>홈으로 돌아가기</Text>
-          </Pressable>
-        </View>
-      </SafeAreaView>
-    );
-  }
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        {/* 뒤로 가기와 화면 제목 */}
         <View style={styles.header}>
           <Pressable
             accessibilityRole="button"
@@ -141,112 +118,173 @@ export default function MeetingManageScreen() {
           <Text style={styles.title}>일정 관리</Text>
         </View>
 
-        {/* 일정 이름과 참여 정보: 현재는 개인 일정·참여자 1명으로 표시 */}
-        <View style={styles.meetingSection}>
-          <View style={styles.badge}>
-            <Text style={styles.badgeText}>개인 일정</Text>
+        {loading && (
+          <View style={styles.statusCard}>
+            <ActivityIndicator color={COLORS.primary} />
+
+            <Text style={styles.statusText}>
+              일정을 불러오는 중이에요.
+            </Text>
           </View>
+        )}
 
-          <Text style={styles.meetingTitle}>{meetingTitle}</Text>
-          <Text style={styles.participantText}>
-            참여자 {participantCount}명
-          </Text>
-        </View>
+        {!loading && (error || !meeting) && (
+          <View style={styles.statusCard}>
+            <Text accessibilityRole="alert" style={styles.errorText}>
+              {error || "일정을 찾을 수 없어요."}
+            </Text>
 
-        {/* 날짜·시간과 만남 지역의 현재 상태 */}
-        <View style={styles.summaryCard}>
-          <View style={[styles.summaryRow, styles.divider]}>
-            <IconBox name="calendar-outline" />
+            <Pressable
+              accessibilityRole="button"
+              onPress={reload}
+              style={styles.retryButton}
+            >
+              <Text style={styles.actionText}>
+                다시 불러오기
+              </Text>
+            </Pressable>
 
-            <View style={styles.summaryText}>
-              <Text style={styles.summaryTitle}>날짜·시간 미정</Text>
-              <Text style={styles.summaryDescription}>
-                직접 지정하거나 참여자와 조율
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.replace("/home")}
+              style={styles.homeButton}
+            >
+              <Text style={styles.actionText}>
+                홈으로 돌아가기
+              </Text>
+            </Pressable>
+          </View>
+        )}
+
+        {!loading && !error && meeting && (
+          <>
+            <View style={styles.meetingSection}>
+              <View style={styles.badge}>
+                <Text style={styles.badgeText}>
+                  {meeting.participantCount === 1
+                    ? "개인 일정"
+                    : "모임 일정"}
+                </Text>
+              </View>
+
+              <Text style={styles.meetingTitle}>
+                {meeting.title}
+              </Text>
+
+              <Text style={styles.participantText}>
+                참여자 {meeting.participantCount}명
               </Text>
             </View>
-          </View>
 
-          {/* 날짜가 미정이어도 만남 지역 관리로 이동 가능 */}
-          <Pressable
-            accessibilityRole="button"
-            onPress={openRegion}
-            style={styles.summaryRow}
-          >
-            <IconBox name="map-outline" />
+            <View style={styles.summaryCard}>
+              <View style={[styles.summaryRow, styles.divider]}>
+                <IconBox name="calendar-outline" />
 
-            <View style={styles.summaryText}>
-              <Text style={styles.summaryTitle}>만남 지역 미정</Text>
-              <Text style={styles.summaryDescription}>
-                직접 등록 또는 추천 사용
-              </Text>
-            </View>
-
-            <Ionicons
-              name="chevron-forward"
-              size={18}
-              color={COLORS.primary}
-            />
-          </Pressable>
-        </View>
-
-        {/* 기능 선택 안내 */}
-        <Text style={styles.sectionLabel}>순서 없이 선택</Text>
-        <Text style={styles.sectionTitle}>필요한 기능을 이용하세요</Text>
-
-        {/* 기능 카드를 한 줄에 2개씩 배치 */}
-        {[features.slice(0, 2), features.slice(2)].map((row) => (
-          <View key={row[0].title} style={styles.featureRow}>
-            {row.map((feature) => {
-              // 현재는 만남 지역 관리만 사용 가능
-              const enabled = feature.action === "region";
-
-              return (
-                <Pressable
-                  key={feature.title}
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: !enabled }}
-                  disabled={!enabled}
-                  onPress={openRegion}
-                  style={styles.featureCard}
-                >
-                  <IconBox name={feature.icon} />
-
-                  <Text style={styles.featureTitle}>{feature.title}</Text>
-
-                  <Text style={styles.featureDescription}>
-                    {feature.description}
+                <View style={styles.summaryText}>
+                  <Text style={styles.summaryTitle}>
+                    날짜·시간 미정
                   </Text>
 
-                  <View style={styles.badge}>
-                    <Text style={styles.badgeText}>{feature.status}</Text>
-                  </View>
+                  <Text style={styles.summaryDescription}>
+                    직접 지정하거나 참여자와 조율
+                  </Text>
+                </View>
+              </View>
 
-                  <View style={styles.cardFooter}>
-                    <Text
-                      style={enabled ? styles.actionText : styles.pendingText}
+              <Pressable
+                accessibilityRole="button"
+                onPress={openRegion}
+                style={styles.summaryRow}
+              >
+                <IconBox name="map-outline" />
+
+                <View style={styles.summaryText}>
+                  <Text style={styles.summaryTitle}>
+                    만남 지역 미정
+                  </Text>
+
+                  <Text style={styles.summaryDescription}>
+                    직접 등록 또는 추천 사용
+                  </Text>
+                </View>
+
+                <Ionicons
+                  name="chevron-forward"
+                  size={18}
+                  color={COLORS.primary}
+                />
+              </Pressable>
+            </View>
+
+            <Text style={styles.sectionLabel}>
+              순서 없이 선택
+            </Text>
+
+            <Text style={styles.sectionTitle}>
+              필요한 기능을 이용하세요
+            </Text>
+
+            {[features.slice(0, 2), features.slice(2)].map((row) => (
+              <View key={row[0].title} style={styles.featureRow}>
+                {row.map((feature) => {
+                  const enabled = feature.action === "region";
+
+                  return (
+                    <Pressable
+                      key={feature.title}
+                      accessibilityRole="button"
+                      accessibilityState={{ disabled: !enabled }}
+                      disabled={!enabled}
+                      onPress={openRegion}
+                      style={styles.featureCard}
                     >
-                      {enabled ? "후보 관리" : "준비 중"}
-                    </Text>
+                      <IconBox name={feature.icon} />
 
-                    {enabled && (
-                      <Ionicons
-                        name="chevron-forward"
-                        size={16}
-                        color={COLORS.primary}
-                      />
-                    )}
-                  </View>
-                </Pressable>
-              );
-            })}
-          </View>
-        ))}
+                      <Text style={styles.featureTitle}>
+                        {feature.title}
+                      </Text>
+
+                      <Text style={styles.featureDescription}>
+                        {feature.description}
+                      </Text>
+
+                      <View style={styles.badge}>
+                        <Text style={styles.badgeText}>
+                          {feature.status}
+                        </Text>
+                      </View>
+
+                      <View style={styles.cardFooter}>
+                        <Text
+                          style={
+                            enabled
+                              ? styles.actionText
+                              : styles.pendingText
+                          }
+                        >
+                          {enabled ? "후보 관리" : "준비 중"}
+                        </Text>
+
+                        {enabled && (
+                          <Ionicons
+                            name="chevron-forward"
+                            size={16}
+                            color={COLORS.primary}
+                          />
+                        )}
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ))}
+          </>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-// 요약 영역과 기능 카드에서 사용하는 공통 아이콘
 function IconBox({ name }: { name: IconName }) {
   return (
     <View style={styles.iconBox}>
@@ -256,7 +294,6 @@ function IconBox({ name }: { name: IconName }) {
 }
 
 const styles = StyleSheet.create({
-  // 화면 배경과 콘텐츠 영역
   container: {
     flex: 1,
     backgroundColor: COLORS.background,
@@ -268,8 +305,6 @@ const styles = StyleSheet.create({
     padding: 20,
     paddingBottom: 32,
   },
-
-  // 뒤로 가기와 화면 제목
   header: {
     flexDirection: "row",
     alignItems: "center",
@@ -288,8 +323,37 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: COLORS.primary,
   },
-
-  // 일정 이름과 참여 정보
+  statusCard: {
+    alignItems: "center",
+    gap: 12,
+    padding: 20,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.white,
+  },
+  statusText: {
+    fontSize: 13,
+    lineHeight: 20,
+    color: COLORS.secondaryText,
+    textAlign: "center",
+  },
+  errorText: {
+    fontSize: 13,
+    lineHeight: 21,
+    color: COLORS.error,
+    textAlign: "center",
+  },
+  retryButton: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 12,
+    backgroundColor: COLORS.mint,
+  },
+  homeButton: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
   meetingSection: {
     marginTop: 8,
     marginBottom: 20,
@@ -307,8 +371,6 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     color: COLORS.secondaryText,
   },
-
-  // 일정 상태 요약 카드
   summaryCard: {
     paddingHorizontal: 16,
     borderRadius: 22,
@@ -341,8 +403,6 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     color: COLORS.secondaryText,
   },
-
-  // 공통 아이콘 배경
   iconBox: {
     width: 44,
     height: 44,
@@ -351,8 +411,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: COLORS.mint,
   },
-
-  // 기능 선택 안내
   sectionLabel: {
     marginTop: 28,
     fontSize: 15,
@@ -368,8 +426,6 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: COLORS.text,
   },
-
-  // 기능 카드
   featureRow: {
     flexDirection: "row",
     gap: 12,
@@ -399,8 +455,6 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     color: COLORS.secondaryText,
   },
-
-  // 일정 종류와 기능 상태 배지
   badge: {
     alignSelf: "flex-start",
     paddingHorizontal: 9,
@@ -414,8 +468,6 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     color: COLORS.primary,
   },
-
-  // 기능 카드 하단의 이동 안내
   cardFooter: {
     marginTop: 16,
     flexDirection: "row",

@@ -4,8 +4,8 @@ import com.example.gather.dto.MeetingCreateRequest;
 import com.example.gather.entity.MeetingMembers;
 import com.example.gather.entity.Meetings;
 import com.example.gather.entity.Users;
-import com.example.gather.repository.MeetingMemberRepository;
-import com.example.gather.repository.MeetingRepository;
+import com.example.gather.repository.MeetingMembersRepository;
+import com.example.gather.repository.MeetingsRepository;
 import com.example.gather.repository.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,13 +14,13 @@ import org.springframework.transaction.annotation.Transactional;
 public class MeetingService {
 
     private final UserRepository userRepository;
-    private final MeetingRepository meetingRepository;
-    private final MeetingMemberRepository meetingMemberRepository;
+    private final MeetingsRepository meetingsRepository;
+    private final MeetingMembersRepository meetingMembersRepository;
 
-    public MeetingService(UserRepository userRepository, MeetingRepository meetingRepository, MeetingMemberRepository meetingMemberRepository) {
+    public MeetingService(UserRepository userRepository, MeetingsRepository meetingsRepository, MeetingMembersRepository meetingMembersRepository) {
         this.userRepository = userRepository;
-        this.meetingRepository = meetingRepository;
-        this.meetingMemberRepository = meetingMemberRepository;
+        this.meetingsRepository = meetingsRepository;
+        this.meetingMembersRepository = meetingMembersRepository;
     }
 
     @Transactional
@@ -33,14 +33,14 @@ public class MeetingService {
                 .title(request.getTitle())
                 .createdBy(user)
                 .build();
-        Meetings savedMeeting = meetingRepository.save(meeting);
+        Meetings savedMeeting = meetingsRepository.save(meeting);
 
         MeetingMembers meetingMember = MeetingMembers.builder()
                 .meeting(savedMeeting)
                 .isOwner(true)
                 .user(user)
                 .build();
-        meetingMemberRepository.save(meetingMember);
+        meetingMembersRepository.save(meetingMember);
 
         return savedMeeting;
     }

@@ -12,10 +12,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import {
-  addRegionCandidate,
-  useRegionCandidates,
-} from "@/stores/region-candidate-store";
+import { useRegionCandidates } from "@/hooks/use-region-candidates";
 
 const BACKEND_URL = "http://localhost:8080";
 const REQUEST_TIMEOUT_MS = 120_000;
@@ -313,7 +310,15 @@ export default function RecommendTestScreen() {
 
   const meetingTitle = title?.trim() || "새 일정";
 
-  const savedCandidates = useRegionCandidates(meetingId);
+  const {
+    candidates: savedCandidates,
+    ready: candidatesReady,
+    loading: candidatesLoading,
+    error: candidateError,
+    busy: savingCandidate,
+    reload: reloadCandidates,
+    addCandidate,
+  } = useRegionCandidates(meetingId);
 
   const savedRegionNames = new Set(
     savedCandidates.map((candidate) => candidate.regionName),
@@ -341,6 +346,7 @@ export default function RecommendTestScreen() {
   }, []);
 
   function goBack() {
+    if (savingCandidate) return;
     if (router.canGoBack()) {
       router.back();
       return;
@@ -360,38 +366,22 @@ export default function RecommendTestScreen() {
     });
   }
 
-// 이 화면은 만남 지역 관리에서 열리므로 뒤로 가면 후보 목록이 보입니다.
+// 직접 URL로 들어온 경우에도 후보 관리 화면으로 이동합니다.
 function openCandidateList() {
-  if (!meetingId) {
-    return;
-  }
-
-  goBack();
+  if (!meetingId || savingCandidate) return;
+  router.replace({ pathname: "/meetingregion", params: { meetingId, title: meetingTitle } });
 }
 
-function handleAddCandidate(region: RankedCandidate) {
+async function handleAddCandidate(region: RankedCandidate) {
   if (!meetingId) {
-    setError(
-      "모임 정보가 없어요. 홈 → 일정 관리 → 만남 지역 관리에서 다시 들어와 주세요.",
-    );
+    setError("모임 정보가 없어요. 일정 관리에서 다시 들어와 주세요.");
     return;
   }
-
-  try {
-    addRegionCandidate(meetingId, {
-      regionName: region.regionName,
-      lat: region.lat,
-      lng: region.lng,
-    });
-
-    setError(null);
-  } catch (caught: unknown) {
-    setError(
-      caught instanceof Error
-        ? caught.message
-        : "후보를 추가하지 못했어요.",
-    );
-  }
+  await addCandidate({
+    regionName: region.regionName,
+    latitude: region.lat,
+    longitude: region.lng,
+  });
 }
 
   function updateParticipant(
@@ -550,6 +540,7 @@ function handleAddCandidate(region: RankedCandidate) {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="뒤로 가기"
+            disabled={savingCandidate}
             onPress={goBack}
             style={styles.backButton}
           >
@@ -817,6 +808,20 @@ function handleAddCandidate(region: RankedCandidate) {
           </View>
         )}
 
+        {meetingId && (
+          <View style={styles.conditionsCard}>
+            <Text style={styles.conditionsTitle}>이 모임에 저장된 후보</Text>
+            <Text style={styles.description}>
+              {candidatesLoading ? "후보 목록을 확인하고 있어요." : candidatesReady ? `${savedCandidates.length}개 등록됨` : "후보 목록을 확인해 주세요."}
+            </Text>
+            {!!candidateError && <Text accessibilityRole="alert" style={styles.errorText}>{candidateError}</Text>}
+            <Pressable accessibilityRole="button" disabled={savingCandidate || candidatesLoading}
+              onPress={reloadCandidates} style={styles.detailsButton}>
+              <Text style={styles.detailsButtonText}>후보 목록 새로고침</Text>
+            </Pressable>
+          </View>
+        )}
+
         {result && (
           <View style={styles.resultSection}>
             <View style={styles.resultHeader}>
@@ -950,14 +955,14 @@ function handleAddCandidate(region: RankedCandidate) {
                     accessibilityLabel={`${region.regionName} 후보로 추가`}
                     accessibilityState={{
                       disabled:
-                        !meetingId ||
+                        !meetingId || !candidatesReady || savingCandidate ||
                         savedRegionNames.has(region.regionName.trim()),
                     }}
                     disabled={
-                      !meetingId ||
+                      !meetingId || !candidatesReady || savingCandidate ||
                       savedRegionNames.has(region.regionName.trim())
                     }
-                    onPress={() => handleAddCandidate(region)}
+                    onPress={() => void handleAddCandidate(region)}
                     style={[
                       styles.addCandidateButton,
                       savedRegionNames.has(region.regionName.trim()) &&
@@ -980,7 +985,7 @@ function handleAddCandidate(region: RankedCandidate) {
                         ? "모임에서 들어오면 추가할 수 있어요"
                         : savedRegionNames.has(region.regionName.trim())
                           ? "후보에 추가됨"
-                          : "후보로 추가"}
+                          : savingCandidate ? "저장 중..." : !candidatesReady ? "후보 목록 확인 필요" : "후보로 추가"}
                       </Text>
                   </Pressable>
                 </View>
@@ -991,11 +996,12 @@ function handleAddCandidate(region: RankedCandidate) {
         {meetingId && (
           <Pressable
             accessibilityRole="button"
+            disabled={savingCandidate}
             onPress={openCandidateList}
             style={styles.candidateListButton}
           >
             <Text style={styles.candidateListButtonText}>
-              후보 목록 확인 · {savedCandidates.length}개
+              후보 목록 확인 · {candidatesReady ? `${savedCandidates.length}개` : "확인 필요"}
             </Text>
 
             <Ionicons

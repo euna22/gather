@@ -2,6 +2,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   Pressable,
   ScrollView,
@@ -13,6 +14,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { createMeetingApi } from "@/api/meetings";
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
+import { useCurrentUser } from "@/hooks/use-current-user";
 
 const COLORS = {
   background: "#F0FAF6",
@@ -28,12 +30,21 @@ const COLORS = {
 export default function MakeMeeting() {
   const router = useRouter();
 
+  const {
+    user,
+    loading: userLoading,
+    error: userError,
+  } = useCurrentUser();
+
   const [meetingName, setMeetingName] = useState("");
   const [nameError, setNameError] = useState("");
   const [creating, setCreating] = useState(false);
 
   const submittingRef = useRef(false);
   const mountedRef = useRef(true);
+
+  const createDisabled =
+    creating || userLoading || !user || Boolean(userError);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -56,6 +67,16 @@ export default function MakeMeeting() {
       return;
     }
 
+    if (userLoading) {
+      setNameError("로그인 정보를 확인하고 있어요.");
+      return;
+    }
+
+    if (!user || userError) {
+      setNameError(userError || "로그인 후 일정을 만들어 주세요.");
+      return;
+    }
+
     const title = meetingName.trim();
 
     if (!title) {
@@ -73,9 +94,8 @@ export default function MakeMeeting() {
     setNameError("");
 
     try {
-      const meeting = await createMeetingApi(title);
+      const meeting = await createMeetingApi(title, user.userId);
 
-      // 요청 중 화면을 떠났다면 자동으로 다시 이동하지 않습니다.
       if (!mountedRef.current) {
         return;
       }
@@ -128,18 +148,12 @@ export default function MakeMeeting() {
             />
           </Pressable>
 
-          <ThemedText style={styles.title}>
-            새 일정 만들기
-          </ThemedText>
+          <ThemedText style={styles.title}>새 일정 만들기</ThemedText>
         </ThemedView>
 
         <ThemedView style={styles.subtitleSection}>
           <ThemedView style={styles.calendar}>
-            <Ionicons
-              name="calendar"
-              size={30}
-              color={COLORS.primary}
-            />
+            <Ionicons name="calendar" size={30} color={COLORS.primary} />
           </ThemedView>
 
           <ThemedText style={styles.subtitle}>
@@ -147,9 +161,22 @@ export default function MakeMeeting() {
           </ThemedText>
         </ThemedView>
 
-        <ThemedText style={styles.sectionTitle}>
-          일정 이름
-        </ThemedText>
+        {userLoading && (
+          <ThemedView style={styles.authStatus}>
+            <ActivityIndicator color={COLORS.primary} />
+            <ThemedText style={styles.inputHint}>
+              로그인 정보를 확인하고 있어요.
+            </ThemedText>
+          </ThemedView>
+        )}
+
+        {!userLoading && (userError || !user) && (
+          <ThemedText accessibilityRole="alert" style={styles.errorText}>
+            {userError || "로그인 후 일정을 만들어 주세요."}
+          </ThemedText>
+        )}
+
+        <ThemedText style={styles.sectionTitle}>일정 이름</ThemedText>
 
         <TextInput
           style={styles.nameInput}
@@ -170,17 +197,12 @@ export default function MakeMeeting() {
         </ThemedText>
 
         {nameError !== "" && (
-          <ThemedText
-            accessibilityRole="alert"
-            style={styles.errorText}
-          >
+          <ThemedText accessibilityRole="alert" style={styles.errorText}>
             {nameError}
           </ThemedText>
         )}
 
-        <ThemedText style={styles.selectInput}>
-          선택 입력
-        </ThemedText>
+        <ThemedText style={styles.selectInput}>선택 입력</ThemedText>
 
         <ThemedText style={styles.text}>
           이미 정해진 정보가 있나요?
@@ -189,61 +211,45 @@ export default function MakeMeeting() {
         <ThemedView style={styles.featureRow}>
           <Pressable
             accessibilityRole="button"
+            disabled={creating}
             onPress={() =>
               Alert.alert("날짜·시간", "날짜·시간 화면 연결 예정")
             }
             style={styles.featureCard}
           >
             <ThemedView style={styles.iconBox}>
-              <Ionicons
-                name="calendar"
-                size={24}
-                color={COLORS.primary}
-              />
+              <Ionicons name="calendar" size={24} color={COLORS.primary} />
             </ThemedView>
 
-            <ThemedText style={styles.featureTitle}>
-              날짜·시간
-            </ThemedText>
-
+            <ThemedText style={styles.featureTitle}>날짜·시간</ThemedText>
             <ThemedText style={styles.featureDescription}>
               미정 · 나중에 입력 가능
             </ThemedText>
 
             <ThemedView style={styles.badge}>
-              <ThemedText style={styles.badgeText}>
-                미정
-              </ThemedText>
+              <ThemedText style={styles.badgeText}>미정</ThemedText>
             </ThemedView>
           </Pressable>
 
           <Pressable
             accessibilityRole="button"
+            disabled={creating}
             onPress={() =>
               Alert.alert("만남 지역", "만남 지역 화면 연결 예정")
             }
             style={styles.featureCard}
           >
             <ThemedView style={styles.iconBox}>
-              <Ionicons
-                name="map"
-                size={24}
-                color={COLORS.primary}
-              />
+              <Ionicons name="map" size={24} color={COLORS.primary} />
             </ThemedView>
 
-            <ThemedText style={styles.featureTitle}>
-              만남 지역
-            </ThemedText>
-
+            <ThemedText style={styles.featureTitle}>만남 지역</ThemedText>
             <ThemedText style={styles.featureDescription}>
               미정 · 나중에 입력 가능
             </ThemedText>
 
             <ThemedView style={styles.badge}>
-              <ThemedText style={styles.badgeText}>
-                미정
-              </ThemedText>
+              <ThemedText style={styles.badgeText}>미정</ThemedText>
             </ThemedView>
           </Pressable>
         </ThemedView>
@@ -258,28 +264,36 @@ export default function MakeMeeting() {
           </ThemedView>
 
           <ThemedText style={styles.infoText}>
-            일정은 본인 1명으로 생성돼요. 초대와 조율 기능은 일정
-            관리에서 필요할 때 선택합니다.
+            일정은 본인 1명으로 생성돼요. 초대와 조율 기능은 일정 관리에서
+            필요할 때 선택합니다.
           </ThemedText>
         </ThemedView>
 
         <Pressable
           accessibilityRole="button"
           accessibilityState={{
-            disabled: creating,
+            disabled: createDisabled,
             busy: creating,
           }}
-          disabled={creating}
+          disabled={createDisabled}
           onPress={handleCreateMeeting}
           style={[
             styles.createButton,
-            creating && styles.disabledButton,
+            createDisabled && styles.disabledButton,
           ]}
         >
-          <Ionicons name="add" size={24} color={COLORS.white} />
+          {creating ? (
+            <ActivityIndicator color={COLORS.white} />
+          ) : (
+            <Ionicons name="add" size={24} color={COLORS.white} />
+          )}
 
           <ThemedText style={styles.createButtonText}>
-            {creating ? "생성 중..." : "일정 생성하기"}
+            {creating
+              ? "생성 중..."
+              : userLoading
+                ? "로그인 확인 중..."
+                : "일정 생성하기"}
           </ThemedText>
         </Pressable>
       </ScrollView>
@@ -297,6 +311,7 @@ const styles = StyleSheet.create({
     maxWidth: 480,
     alignSelf: "center",
     padding: 20,
+    paddingBottom: 32,
   },
   header: {
     flexDirection: "row",
@@ -318,7 +333,6 @@ const styles = StyleSheet.create({
     color: COLORS.primary,
   },
   subtitleSection: {
-    flexDirection: "column",
     alignItems: "center",
     gap: 8,
     marginBottom: 20,
@@ -338,6 +352,11 @@ const styles = StyleSheet.create({
     lineHeight: 28,
     fontWeight: "700",
     color: COLORS.text,
+  },
+  authStatus: {
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "transparent",
   },
   sectionTitle: {
     marginTop: 28,

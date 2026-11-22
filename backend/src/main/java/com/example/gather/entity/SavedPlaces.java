@@ -8,6 +8,8 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "saved_places")
+@Builder
+@AllArgsConstructor
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class SavedPlaces {
@@ -33,10 +35,10 @@ public class SavedPlaces {
 
     private String category;
 
-    @Column(nullable = false, precision = 10, scale = 7)
+    @Column(precision = 10, scale = 7)
     private BigDecimal latitude;
 
-    @Column(nullable = false, precision = 10, scale = 7)
+    @Column(precision = 10, scale = 7)
     private BigDecimal longitude;
 
     @Column(name = "created_at")
@@ -45,5 +47,33 @@ public class SavedPlaces {
     @PrePersist
     protected void onCreate() {
         this.createdAt = LocalDateTime.now();
+    }
+
+    public void updatePlace(
+            InputType inputType, String url, String name,
+            String regionName, String category,
+            BigDecimal latitude, BigDecimal longitude) {
+
+        if(inputType != null) {
+            this.inputType = inputType;
+        }
+        if(url != null) {
+            this.url = url;
+        }
+        if(name != null) {
+            this.name = name;
+        }
+        if(regionName != null) {
+            this.regionName = regionName;
+        }
+        if(category != null) {
+            this.category = category;
+        }
+        if(latitude != null) {
+            this.latitude = latitude;
+        }
+        if(longitude != null) {
+            this.longitude = longitude;
+        }
     }
 }

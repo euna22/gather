@@ -70,13 +70,16 @@ public class MeetingController {
     // 모임 생성
     @PostMapping
     public ResponseEntity<?> create(
-            @RequestParam Long userId,
+            @AuthenticationPrincipal AuthPrincipal principal,
             @RequestBody MeetingCreateRequest request) {
-        try {
-            Meetings meetings = meetingService.createMeeting(userId, request);
+
+        if(principal == null) {
+            throw new IllegalArgumentException("인증이 필요합니다.");
+        } else if(principal.isGuest()) {
+            throw new IllegalArgumentException("로그인한 사용자만 이용할 수 있습니다.");
+        } else {
+            Meetings meetings = meetingService.createMeeting(principal.id(), request);
             return ResponseEntity.ok(meetings);
-        } catch (Exception e) {
-            return ResponseEntity.badRequest().body(e.getMessage());
         }
     }
 

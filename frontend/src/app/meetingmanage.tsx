@@ -16,15 +16,14 @@ import { useSchedule } from "@/stores/availability-store";
 import { clock } from "@/utils/availability";
 
 type IconName = ComponentProps<typeof Ionicons>["name"];
-
-type FeatureAction = "time" | "region" | "vote";
+type FeatureAction = "time" | "region" | "vote" | "places";
 
 type Feature = {
   title: string;
   description: string;
   icon: IconName;
   status: string;
-  action?: FeatureAction;
+  action: FeatureAction;
 };
 
 const COLORS = {
@@ -61,14 +60,15 @@ const features: Feature[] = [
     action: "vote",
   },
   {
-    title: "관심 장소·일정 구성",
-    description: "가고 싶은 장소를 모아 일정을 구성해요.",
+    title: "모임 장소 관리",
+    description: "관심 장소를 공유하고 함께 갈 장소를 모아요.",
     icon: "storefront-outline",
-    status: "연결 예정",
+    status: "장소 공유",
+    action: "places",
   },
 ];
 
-function getActionText(action: FeatureAction | undefined): string {
+function getActionText(action: FeatureAction): string {
   switch (action) {
     case "time":
       return "가능 시간 입력";
@@ -76,8 +76,8 @@ function getActionText(action: FeatureAction | undefined): string {
       return "후보 관리";
     case "vote":
       return "투표·현황 보기";
-    default:
-      return "준비 중";
+    case "places":
+      return "모임 장소 보기";
   }
 }
 
@@ -92,7 +92,8 @@ export default function MeetingManageScreen() {
     ? params.meetingId[0]
     : params.meetingId;
 
-  const { meeting, loading, error, reload } = useMeeting(meetingId);
+  const { meeting, loading, error, reload } =
+    useMeeting(meetingId);
 
   function goBack() {
     if (router.canGoBack()) {
@@ -102,7 +103,6 @@ export default function MeetingManageScreen() {
     }
   }
 
-  // 날짜·시간 조율 화면
   function openTime() {
     if (!meeting) return;
 
@@ -115,7 +115,6 @@ export default function MeetingManageScreen() {
     });
   }
 
-  // 기존 만남 지역 관리 화면
   function openRegion() {
     if (!meeting) return;
 
@@ -128,7 +127,6 @@ export default function MeetingManageScreen() {
     });
   }
 
-  // 기존 지역 투표 화면
   function openVote() {
     if (!meeting) return;
 
@@ -141,7 +139,19 @@ export default function MeetingManageScreen() {
     });
   }
 
-  function openFeature(action: FeatureAction | undefined) {
+  function openPlaces() {
+    if (!meeting) return;
+
+    router.push({
+      pathname: "/meetingplaces",
+      params: {
+        meetingId: meeting.id,
+        title: meeting.title,
+      },
+    });
+  }
+
+  function openFeature(action: FeatureAction) {
     switch (action) {
       case "time":
         openTime();
@@ -152,7 +162,8 @@ export default function MeetingManageScreen() {
       case "vote":
         openVote();
         break;
-      default:
+      case "places":
+        openPlaces();
         break;
     }
   }
@@ -163,7 +174,6 @@ export default function MeetingManageScreen() {
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        {/* 상단 제목 */}
         <View style={styles.header}>
           <Pressable
             accessibilityRole="button"
@@ -181,18 +191,15 @@ export default function MeetingManageScreen() {
           <Text style={styles.title}>일정 관리</Text>
         </View>
 
-        {/* 로딩 */}
         {loading && (
           <View style={styles.statusCard}>
             <ActivityIndicator color={COLORS.primary} />
-
             <Text style={styles.statusText}>
               일정을 불러오는 중이에요.
             </Text>
           </View>
         )}
 
-        {/* 조회 실패 */}
         {!loading && (error || !meeting) && (
           <View style={styles.statusCard}>
             <Text
@@ -224,7 +231,6 @@ export default function MeetingManageScreen() {
           </View>
         )}
 
-        {/* 조회 성공 */}
         {!loading && !error && meeting && (
           <>
             <View style={styles.meetingSection}>
@@ -249,7 +255,6 @@ export default function MeetingManageScreen() {
               </Text>
             </View>
 
-            {/* 일정 요약 */}
             <View style={styles.summaryCard}>
               <DateTimeSummary
                 meetingId={meeting.id}
@@ -268,7 +273,6 @@ export default function MeetingManageScreen() {
                   <Text style={styles.summaryTitle}>
                     만남 지역 관리
                   </Text>
-
                   <Text style={styles.summaryDescription}>
                     후보 확인 및 지역 추천
                   </Text>
@@ -290,65 +294,53 @@ export default function MeetingManageScreen() {
               필요한 기능을 이용하세요
             </Text>
 
-            {/* 기능 카드 */}
             {[features.slice(0, 2), features.slice(2)].map(
               (row, rowIndex) => (
                 <View
                   key={`feature-row-${rowIndex}`}
                   style={styles.featureRow}
                 >
-                  {row.map((feature) => {
-                    const enabled = feature.action !== undefined;
+                  {row.map((feature) => (
+                    <Pressable
+                      key={feature.title}
+                      accessibilityRole="button"
+                      onPress={() =>
+                        openFeature(feature.action)
+                      }
+                      style={({ pressed }) => [
+                        styles.featureCard,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <IconBox name={feature.icon} />
 
-                    return (
-                      <Pressable
-                        key={feature.title}
-                        accessibilityRole="button"
-                        accessibilityState={{
-                          disabled: !enabled,
-                        }}
-                        disabled={!enabled}
-                        onPress={() => openFeature(feature.action)}
-                        style={styles.featureCard}
-                      >
-                        <IconBox name={feature.icon} />
+                      <Text style={styles.featureTitle}>
+                        {feature.title}
+                      </Text>
 
-                        <Text style={styles.featureTitle}>
-                          {feature.title}
+                      <Text style={styles.featureDescription}>
+                        {feature.description}
+                      </Text>
+
+                      <View style={styles.badge}>
+                        <Text style={styles.badgeText}>
+                          {feature.status}
+                        </Text>
+                      </View>
+
+                      <View style={styles.cardFooter}>
+                        <Text style={styles.actionText}>
+                          {getActionText(feature.action)}
                         </Text>
 
-                        <Text style={styles.featureDescription}>
-                          {feature.description}
-                        </Text>
-
-                        <View style={styles.badge}>
-                          <Text style={styles.badgeText}>
-                            {feature.status}
-                          </Text>
-                        </View>
-
-                        <View style={styles.cardFooter}>
-                          <Text
-                            style={
-                              enabled
-                                ? styles.actionText
-                                : styles.pendingText
-                            }
-                          >
-                            {getActionText(feature.action)}
-                          </Text>
-
-                          {enabled && (
-                            <Ionicons
-                              name="chevron-forward"
-                              size={16}
-                              color={COLORS.primary}
-                            />
-                          )}
-                        </View>
-                      </Pressable>
-                    );
-                  })}
+                        <Ionicons
+                          name="chevron-forward"
+                          size={16}
+                          color={COLORS.primary}
+                        />
+                      </View>
+                    </Pressable>
+                  ))}
                 </View>
               ),
             )}
@@ -359,8 +351,7 @@ export default function MeetingManageScreen() {
   );
 }
 
-// 해당 모임의 날짜·시간 테스트 데이터를 구독합니다.
-// 조율 화면에서 확정한 뒤 돌아오면 확정 결과를 표시합니다.
+// 기존 날짜·시간 조율 테스트 데이터 표시를 유지합니다.
 function DateTimeSummary({
   meetingId,
   onPress,
@@ -388,7 +379,9 @@ function DateTimeSummary({
 
       <View style={styles.summaryText}>
         <Text style={styles.summaryTitle}>
-          {confirmed ? "날짜·시간 · 테스트 확정" : "날짜·시간"}
+          {confirmed
+            ? "날짜·시간 · 테스트 확정"
+            : "날짜·시간"}
         </Text>
 
         <Text
@@ -438,8 +431,6 @@ const styles = StyleSheet.create({
     padding: 20,
     paddingBottom: 32,
   },
-
-  // 상단
   header: {
     flexDirection: "row",
     alignItems: "center",
@@ -458,8 +449,6 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: COLORS.primary,
   },
-
-  // 로딩 / 오류
   statusCard: {
     alignItems: "center",
     gap: 12,
@@ -491,8 +480,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
   },
-
-  // 모임 정보
   meetingSection: {
     marginTop: 8,
     marginBottom: 20,
@@ -510,8 +497,6 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     color: COLORS.secondaryText,
   },
-
-  // 상단 요약 카드
   summaryCard: {
     paddingHorizontal: 16,
     borderRadius: 22,
@@ -554,8 +539,6 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     color: COLORS.secondaryText,
   },
-
-  // 공통 아이콘
   iconBox: {
     width: 44,
     height: 44,
@@ -564,8 +547,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: COLORS.mint,
   },
-
-  // 기능 영역 제목
   sectionLabel: {
     marginTop: 28,
     fontSize: 15,
@@ -581,8 +562,6 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: COLORS.text,
   },
-
-  // 기능 카드
   featureRow: {
     flexDirection: "row",
     gap: 12,
@@ -596,6 +575,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.border,
     backgroundColor: COLORS.white,
+  },
+  pressed: {
+    opacity: 0.75,
   },
   featureTitle: {
     marginTop: 18,
@@ -612,8 +594,6 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     color: COLORS.secondaryText,
   },
-
-  // 상태 배지
   badge: {
     alignSelf: "flex-start",
     paddingHorizontal: 9,
@@ -627,8 +607,6 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     color: COLORS.primary,
   },
-
-  // 카드 하단 이동 안내
   cardFooter: {
     marginTop: 16,
     flexDirection: "row",
@@ -640,10 +618,5 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     fontWeight: "700",
     color: COLORS.primary,
-  },
-  pendingText: {
-    fontSize: 12,
-    lineHeight: 18,
-    color: COLORS.secondaryText,
   },
 });

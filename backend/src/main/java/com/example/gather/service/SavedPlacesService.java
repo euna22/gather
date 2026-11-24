@@ -4,6 +4,7 @@ import com.example.gather.dto.SavedPlacesRequest;
 import com.example.gather.dto.SavedPlacesResponse;
 import com.example.gather.entity.SavedPlaces;
 import com.example.gather.entity.Users;
+import com.example.gather.repository.MeetingPlacesRepository;
 import com.example.gather.repository.SavedPlacesRepository;
 import com.example.gather.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -18,12 +19,18 @@ public class SavedPlacesService {
 
     private final SavedPlacesRepository savedPlacesRepository;
     private final UserRepository userRepository;
+    private final MeetingPlacesRepository meetingPlacesRepository;
 
     @Transactional
-    public SavedPlacesResponse savedPlace(Long userId, SavedPlacesRequest request) {
+    public SavedPlacesResponse savedPlace(
+            Long userId,
+            SavedPlacesRequest request) {
 
         Users user = userRepository.findById(userId)
-                .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 사용자입니다."));
+                .orElseThrow(() ->
+                        new IllegalArgumentException(
+                                "존재하지 않는 사용자입니다."
+                        ));
 
         SavedPlaces place = SavedPlaces.builder()
                 .user(user)
@@ -45,26 +52,34 @@ public class SavedPlacesService {
     public List<SavedPlacesResponse> getSavedPlaces(Long userId) {
 
         userRepository.findById(userId)
-                .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 사용자입니다."));
+                .orElseThrow(() ->
+                        new IllegalArgumentException(
+                                "존재하지 않는 사용자입니다."
+                        ));
 
         return savedPlacesRepository.findAllByUser_Id(userId)
-                .stream().map(this::toResponse).toList();
+                .stream()
+                .map(this::toResponse)
+                .toList();
     }
 
     @Transactional(readOnly = true)
-    public SavedPlacesResponse getOneSavedPlace(Long userId, Long placeId) {
+    public SavedPlacesResponse getOneSavedPlace(
+            Long userId,
+            Long placeId) {
 
-        SavedPlaces place = savedPlacesRepository.findByIdAndUser_Id(placeId, userId)
-                .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 장소입니다."));
+        SavedPlaces place = findOwnedPlace(userId, placeId);
 
         return toResponse(place);
     }
 
     @Transactional
-    public SavedPlacesResponse updateSavedPlace(Long userId, Long placeId, SavedPlacesRequest request) {
+    public SavedPlacesResponse updateSavedPlace(
+            Long userId,
+            Long placeId,
+            SavedPlacesRequest request) {
 
-        SavedPlaces place = savedPlacesRepository.findByIdAndUser_Id(placeId, userId)
-                .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 장소입니다."));
+        SavedPlaces place = findOwnedPlace(userId, placeId);
 
         place.updatePlace(
                 request.getInputType(),
@@ -80,16 +95,24 @@ public class SavedPlacesService {
     }
 
     @Transactional
-    public void  deleteSavedPlace(Long userId, Long placeId) {
+    public void deleteSavedPlace(Long userId, Long placeId) {
 
-        SavedPlaces place = savedPlacesRepository.findByIdAndUser_Id(placeId, userId)
-                .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 장소입니다."));
+        SavedPlaces place = findOwnedPlace(userId, placeId);
+
+        meetingPlacesRepository.detachSavedPlace(placeId);
 
         savedPlacesRepository.delete(place);
     }
 
-    private SavedPlacesResponse toResponse(SavedPlaces place) {
+    private SavedPlaces findOwnedPlace(Long userId, Long placeId) {
+        return savedPlacesRepository.findByIdAndUser_Id(placeId, userId)
+                .orElseThrow(() ->
+                        new IllegalArgumentException(
+                                "존재하지 않는 장소입니다."
+                        ));
+    }
 
+    private SavedPlacesResponse toResponse(SavedPlaces place) {
         return new SavedPlacesResponse(
                 place.getId(),
                 place.getInputType(),

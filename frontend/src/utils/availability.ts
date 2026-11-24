@@ -153,4 +153,4 @@ export function candidateKey(candidate: Candidate): string {
     `${candidate.date}/${candidate.start}/${candidate.end}/` +
     candidate.memberIds.join(",")
   );
-}
+}   

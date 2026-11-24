@@ -10,7 +10,8 @@ public interface MeetingRecommendRepository {
      * 모임 참여자 1명의 가장 최근 이동 선호도 및 출발지 조회
      */
     record MemberRow(
-            long userId,
+            Long meetingMemberId,
+            Long userId,
             String name,
             Double timeWeight,
             Double transferWeight,

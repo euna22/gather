@@ -27,7 +27,11 @@ export default function MeetingRegionScreen() {
   const router = useRouter();
 
   // 이전 화면에서 전달받은 일정 이름
-  const { title } = useLocalSearchParams<{ title?: string }>();
+  const { title, meetingId } = useLocalSearchParams<{
+    title?: string;
+    meetingId?: string;
+  }>();
+
   const meetingTitle = title?.trim() || "새 일정";
 
   // 직접 등록할 지역의 검색어
@@ -42,7 +46,10 @@ export default function MeetingRegionScreen() {
 
     router.replace({
       pathname: "/meetingmanage",
-      params: { title: meetingTitle },
+      params: {
+        title: meetingTitle,
+        meetingId: meetingId,
+      },
     });
   }
 
@@ -153,7 +160,14 @@ export default function MeetingRegionScreen() {
 
             <Pressable
               accessibilityRole="button"
-              onPress={() => router.push("/recommendtest")}
+              onPress={() =>
+                  router.push({
+                    pathname: "/recommendtest",
+                    params: {
+                      meetingId: meetingId,
+                    },
+                  })
+              }
               style={styles.recommendButton}
             >
             <Text style={styles.recommendButtonText}>추천 시작</Text>

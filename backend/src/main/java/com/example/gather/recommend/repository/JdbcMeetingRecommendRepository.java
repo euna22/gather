@@ -23,21 +23,21 @@ public class JdbcMeetingRecommendRepository implements MeetingRecommendRepositor
      * 참여 확정 멤버만: 수락 일시(joined_at)가 있거나 모임 생성자
      */
     static final String FIND_MEMBERS = """
-            SELECT mm.user_id, u.name,
-                   p.time_weight, p.transfer_weight, p.cost_weight,
-                   d.name AS departure_name, d.latitude, d.longitude
-            FROM meeting_members mm
-            LEFT JOIN users u ON u.user_id = mm.user_id
-            LEFT JOIN user_preferences p
-                   ON p.preference_id = (SELECT MAX(p2.preference_id) FROM user_preferences p2
-                                         WHERE p2.user_id = mm.user_id)
-            LEFT JOIN departure_locations d
-                   ON d.departure_id = (SELECT MAX(d2.departure_id) FROM departure_locations d2
-                                        WHERE d2.user_id = mm.user_id)
-            WHERE mm.meeting_id = ?
-              AND (mm.joined_at IS NOT NULL OR mm.is_owner = TRUE)
-            ORDER BY mm.meeting_member_id
-            """;
+        SELECT mm.meeting_member_id,
+               mm.user_id,
+               COALESCE(u.name, mm.participant_name) AS name,
+               p.time_weight, p.transfer_weight, p.cost_weight,
+               mm.departure_name, mm.latitude, mm.longitude
+        FROM meeting_members mm
+        LEFT JOIN users u ON u.user_id = mm.user_id
+        LEFT JOIN user_preferences p
+               ON p.preference_id = (SELECT MAX(p2.preference_id)
+                                     FROM user_preferences p2
+                                     WHERE p2.user_id = mm.user_id)
+        WHERE mm.meeting_id = ?
+          AND (mm.joined_at IS NOT NULL OR mm.is_owner = TRUE)
+        ORDER BY mm.meeting_member_id
+        """;;
 
     static final String DELETE_RECOMMENDED = """
             DELETE FROM candidate_regions WHERE meeting_id = ? AND is_recommendation = TRUE
@@ -71,7 +71,8 @@ public class JdbcMeetingRecommendRepository implements MeetingRecommendRepositor
     @Override
     public List<MemberRow> findMembers(long meetingId) {
         return jdbc.query(FIND_MEMBERS, (rs, i) -> new MemberRow(
-                rs.getLong("user_id"),
+                rs.getLong("meeting_member_id"),
+                getNullableLong(rs, "user_id"),
                 rs.getString("name"),
                 decimal(rs, "time_weight"),
                 decimal(rs, "transfer_weight"),
@@ -108,6 +109,11 @@ public class JdbcMeetingRecommendRepository implements MeetingRecommendRepositor
                     rankOrNull,
                     rs.getBoolean("is_recommendation"));
         }, meetingId);
+    }
+
+    private static Long getNullableLong(ResultSet rs, String column) throws SQLException {
+        long value = rs.getLong(column);
+        return rs.wasNull() ? null : value;
     }
 
     private static Double decimal(ResultSet rs, String column) throws SQLException {

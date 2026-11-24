@@ -1,5 +1,5 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -115,6 +115,10 @@ function formatNumber(value: number, digits = 1): string {
 export default function RecommendTestScreen() {
   const router = useRouter();
 
+  const { meetingId } = useLocalSearchParams<{
+    meetingId?: string;
+  }>();
+
   // 직접 수정해서 여러 출발지 조합으로 시험 가능
   const [firstOrigin, setFirstOrigin] = useState("서울대입구역 2호선");
   const [secondOrigin, setSecondOrigin] = useState("왕십리역");
@@ -142,7 +146,12 @@ export default function RecommendTestScreen() {
       return;
     }
 
-    router.replace("/meetingregion");
+    router.replace({
+      pathname: "/meetingregion",
+      params: {
+        meetingId: meetingId,
+      },
+    });
   }
 
   async function runRecommendation() {

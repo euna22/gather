@@ -1,6 +1,7 @@
 package com.example.gather.recommend.dto;
 
 public record ParticipantInfo(
-        long userId,
+        Long meetingMemberId,
+        Long userId,
         String name,
         String departureName) {}

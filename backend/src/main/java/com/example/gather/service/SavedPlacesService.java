@@ -34,6 +34,7 @@ public class SavedPlacesService {
                 .regionName(request.getRegionName())
                 .latitude(request.getLatitude())
                 .longitude(request.getLongitude())
+                .memo(request.getMemo())
                 .build();
 
         SavedPlaces saved = savedPlacesRepository.save(place);
@@ -73,7 +74,8 @@ public class SavedPlacesService {
                 request.getRegionName(),
                 request.getCategory(),
                 request.getLatitude(),
-                request.getLongitude()
+                request.getLongitude(),
+                request.getMemo()
         );
 
         return toResponse(place);
@@ -98,7 +100,8 @@ public class SavedPlacesService {
                 place.getRegionName(),
                 place.getCategory(),
                 place.getLatitude(),
-                place.getLongitude()
+                place.getLongitude(),
+                place.getMemo()
         );
     }
 }

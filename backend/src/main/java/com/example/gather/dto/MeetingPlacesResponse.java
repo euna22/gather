@@ -25,6 +25,7 @@ public class MeetingPlacesResponse {
     private String category;
     private BigDecimal latitude;
     private BigDecimal longitude;
+    private String memo;
 
     public MeetingPlacesResponse(Long id, Meetings meeting, Users user, SavedPlaces place) {
         this.meetingPlaceId = id;
@@ -39,5 +40,6 @@ public class MeetingPlacesResponse {
         this.category = place.getCategory();
         this.latitude = place.getLatitude();
         this.longitude = place.getLongitude();
+        this.memo = place.getMemo();
     }
 }

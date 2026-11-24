@@ -1,21 +1,21 @@
-import { requestCreateMeeting } from "@/api/meeting";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useRouter } from "expo-router";
-import { useState } from "react";
-
+import { useEffect, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   Pressable,
   ScrollView,
   StyleSheet,
   TextInput,
 } from "react-native";
-
 import { SafeAreaView } from "react-native-safe-area-context";
+
+import { createMeetingApi } from "@/api/meetings";
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
+import { useCurrentUser } from "@/hooks/use-current-user";
 
-// 화면에서 사용하는 색상
 const COLORS = {
   background: "#F0FAF6",
   white: "#FFFFFF",
@@ -24,16 +24,59 @@ const COLORS = {
   border: "#D5E8E0",
   text: "#19221E",
   secondaryText: "#68756F",
+  error: "#A43737",
 };
 
 export default function MakeMeeting() {
   const router = useRouter();
 
-  // 사용자가 입력한 일정 이름
+  const {
+    user,
+    loading: userLoading,
+    error: userError,
+  } = useCurrentUser();
+
   const [meetingName, setMeetingName] = useState("");
   const [nameError, setNameError] = useState("");
+  const [creating, setCreating] = useState(false);
+
+  const submittingRef = useRef(false);
+  const mountedRef = useRef(true);
+
+  const createDisabled =
+    creating || userLoading || !user || Boolean(userError);
+
+  useEffect(() => {
+    mountedRef.current = true;
+
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  function goBack() {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/home");
+    }
+  }
 
   async function handleCreateMeeting() {
+    if (submittingRef.current) {
+      return;
+    }
+
+    if (userLoading) {
+      setNameError("로그인 정보를 확인하고 있어요.");
+      return;
+    }
+
+    if (!user || userError) {
+      setNameError(userError || "로그인 후 일정을 만들어 주세요.");
+      return;
+    }
+
     const title = meetingName.trim();
 
     if (!title) {
@@ -46,37 +89,56 @@ export default function MakeMeeting() {
       return;
     }
 
+    submittingRef.current = true;
+    setCreating(true);
+    setNameError("");
+
     try {
-      const meeting = await requestCreateMeeting(title);
+      const meeting = await createMeetingApi(title, user.userId);
+
+      if (!mountedRef.current) {
+        return;
+      }
 
       router.replace({
         pathname: "/meetingmanage",
         params: {
-          meetingId: String(meeting.meetingId),
+          meetingId: meeting.id,
           title: meeting.title,
         },
       });
-    } catch (error) {
-      console.error("모임 생성 실패:", error);
+    } catch (error: unknown) {
+      if (!mountedRef.current) {
+        return;
+      }
 
-      Alert.alert(
-          "모임 생성 실패",
-          error instanceof Error
-              ? error.message
-              : "모임을 생성하는 중 오류가 발생했습니다."
+      setNameError(
+        error instanceof Error
+          ? error.message
+          : "일정을 생성하지 못했어요.",
       );
+    } finally {
+      submittingRef.current = false;
+
+      if (mountedRef.current) {
+        setCreating(false);
+      }
     }
   }
 
   return (
     <SafeAreaView style={styles.container}>
-      <ScrollView contentContainerStyle={styles.content}>
-        {/* 뒤로 가기와 화면 제목 */}
+      <ScrollView
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
         <ThemedView style={styles.header}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="뒤로 가기"
-            onPress={() => router.back()}
+            accessibilityState={{ disabled: creating }}
+            disabled={creating}
+            onPress={goBack}
             style={styles.backButton}
           >
             <Ionicons
@@ -89,7 +151,6 @@ export default function MakeMeeting() {
           <ThemedText style={styles.title}>새 일정 만들기</ThemedText>
         </ThemedView>
 
-        {/* 달력 아이콘과 안내 문구 */}
         <ThemedView style={styles.subtitleSection}>
           <ThemedView style={styles.calendar}>
             <Ionicons name="calendar" size={30} color={COLORS.primary} />
@@ -100,7 +161,21 @@ export default function MakeMeeting() {
           </ThemedText>
         </ThemedView>
 
-        {/* 일정 이름 입력: 최대 30자 */}
+        {userLoading && (
+          <ThemedView style={styles.authStatus}>
+            <ActivityIndicator color={COLORS.primary} />
+            <ThemedText style={styles.inputHint}>
+              로그인 정보를 확인하고 있어요.
+            </ThemedText>
+          </ThemedView>
+        )}
+
+        {!userLoading && (userError || !user) && (
+          <ThemedText accessibilityRole="alert" style={styles.errorText}>
+            {userError || "로그인 후 일정을 만들어 주세요."}
+          </ThemedText>
+        )}
+
         <ThemedText style={styles.sectionTitle}>일정 이름</ThemedText>
 
         <TextInput
@@ -109,6 +184,7 @@ export default function MakeMeeting() {
           placeholder="예: 주말에 놀기"
           placeholderTextColor={COLORS.secondaryText}
           value={meetingName}
+          editable={!creating}
           onChangeText={(text) => {
             setMeetingName(text);
             setNameError("");
@@ -118,45 +194,34 @@ export default function MakeMeeting() {
 
         <ThemedText style={styles.inputHint}>
           최대 30자까지 입력할 수 있어요.
-          {nameError !== "" && (
-            <ThemedText
-              style={{
-                marginTop: 6,
-                fontSize: 12,
-                lineHeight: 18,
-                color: "#A43737",
-              }}
-            >
-              {nameError}
-            </ThemedText>
-          )}
         </ThemedText>
 
-        {/* 선택 입력: 현재는 연결 예정 안내 표시 */}
+        {nameError !== "" && (
+          <ThemedText accessibilityRole="alert" style={styles.errorText}>
+            {nameError}
+          </ThemedText>
+        )}
+
         <ThemedText style={styles.selectInput}>선택 입력</ThemedText>
+
         <ThemedText style={styles.text}>
           이미 정해진 정보가 있나요?
         </ThemedText>
 
         <ThemedView style={styles.featureRow}>
-          {/* 날짜·시간 */}
           <Pressable
             accessibilityRole="button"
+            disabled={creating}
             onPress={() =>
               Alert.alert("날짜·시간", "날짜·시간 화면 연결 예정")
             }
             style={styles.featureCard}
           >
             <ThemedView style={styles.iconBox}>
-              <Ionicons
-                name="calendar"
-                size={24}
-                color={COLORS.primary}
-              />
+              <Ionicons name="calendar" size={24} color={COLORS.primary} />
             </ThemedView>
 
             <ThemedText style={styles.featureTitle}>날짜·시간</ThemedText>
-
             <ThemedText style={styles.featureDescription}>
               미정 · 나중에 입력 가능
             </ThemedText>
@@ -166,9 +231,9 @@ export default function MakeMeeting() {
             </ThemedView>
           </Pressable>
 
-          {/* 만남 지역 */}
           <Pressable
             accessibilityRole="button"
+            disabled={creating}
             onPress={() =>
               Alert.alert("만남 지역", "만남 지역 화면 연결 예정")
             }
@@ -179,7 +244,6 @@ export default function MakeMeeting() {
             </ThemedView>
 
             <ThemedText style={styles.featureTitle}>만남 지역</ThemedText>
-
             <ThemedText style={styles.featureDescription}>
               미정 · 나중에 입력 가능
             </ThemedText>
@@ -190,7 +254,6 @@ export default function MakeMeeting() {
           </Pressable>
         </ThemedView>
 
-        {/* 일정 생성과 참여자 초대 안내 */}
         <ThemedView style={styles.card}>
           <ThemedView style={styles.infoIcon}>
             <Ionicons
@@ -206,16 +269,31 @@ export default function MakeMeeting() {
           </ThemedText>
         </ThemedView>
 
-        {/* 현재는 일정 관리 화면으로 이동 */}
         <Pressable
           accessibilityRole="button"
+          accessibilityState={{
+            disabled: createDisabled,
+            busy: creating,
+          }}
+          disabled={createDisabled}
           onPress={handleCreateMeeting}
-          style={styles.createButton}
+          style={[
+            styles.createButton,
+            createDisabled && styles.disabledButton,
+          ]}
         >
-          <Ionicons name="add" size={24} color={COLORS.white} />
+          {creating ? (
+            <ActivityIndicator color={COLORS.white} />
+          ) : (
+            <Ionicons name="add" size={24} color={COLORS.white} />
+          )}
 
           <ThemedText style={styles.createButtonText}>
-            일정 생성하기
+            {creating
+              ? "생성 중..."
+              : userLoading
+                ? "로그인 확인 중..."
+                : "일정 생성하기"}
           </ThemedText>
         </Pressable>
       </ScrollView>
@@ -224,19 +302,17 @@ export default function MakeMeeting() {
 }
 
 const styles = StyleSheet.create({
-  // 화면 배경과 콘텐츠 영역
   container: {
     flex: 1,
     backgroundColor: COLORS.background,
   },
   content: {
     width: "100%",
-  maxWidth: 480,
-  alignSelf: "center",
-  padding: 20,
+    maxWidth: 480,
+    alignSelf: "center",
+    padding: 20,
+    paddingBottom: 32,
   },
-
-  // 뒤로 가기와 화면 제목
   header: {
     flexDirection: "row",
     alignItems: "center",
@@ -256,10 +332,7 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: COLORS.primary,
   },
-
-  // 달력 아이콘과 안내 문구
   subtitleSection: {
-    flexDirection: "column",
     alignItems: "center",
     gap: 8,
     marginBottom: 20,
@@ -280,8 +353,11 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: COLORS.text,
   },
-
-  // 일정 이름 입력
+  authStatus: {
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "transparent",
+  },
   sectionTitle: {
     marginTop: 28,
     marginBottom: 10,
@@ -306,8 +382,12 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     color: COLORS.secondaryText,
   },
-
-  // 선택 입력 안내
+  errorText: {
+    marginTop: 6,
+    fontSize: 12,
+    lineHeight: 18,
+    color: COLORS.error,
+  },
   selectInput: {
     marginTop: 28,
     fontSize: 15,
@@ -317,11 +397,9 @@ const styles = StyleSheet.create({
   text: {
     marginTop: 6,
     fontSize: 20,
-    lineHeight: 18,
+    lineHeight: 28,
     color: COLORS.text,
   },
-
-  // 날짜·시간과 만남 지역 카드
   featureRow: {
     paddingTop: 20,
     flexDirection: "row",
@@ -371,8 +449,6 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     color: COLORS.primary,
   },
-
-  // 일정 생성과 참여자 초대 안내 카드
   card: {
     flexDirection: "row",
     alignItems: "center",
@@ -400,8 +476,6 @@ const styles = StyleSheet.create({
     fontWeight: "400",
     color: COLORS.primary,
   },
-
-  // 일정 생성하기 버튼
   createButton: {
     flexDirection: "row",
     alignItems: "center",
@@ -411,6 +485,9 @@ const styles = StyleSheet.create({
     marginTop: 20,
     borderRadius: 16,
     backgroundColor: COLORS.primary,
+  },
+  disabledButton: {
+    opacity: 0.6,
   },
   createButtonText: {
     fontSize: 16,

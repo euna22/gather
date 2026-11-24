@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import lombok.*;
 
 import java.time.LocalDateTime;
+import java.math.BigDecimal;
 
 @Entity
 @Table(name = "meeting_members")
@@ -35,8 +36,26 @@ public class MeetingMembers {
     @Column(name = "participant_token", unique = true, length = 64)
     private String participantToken;
 
+    @Column(name = "departure_name")
+    private String departureName;
+
+    @Column(name = "latitude")
+    private Double latitude;
+
+    @Column(name = "longitude")
+    private Double longitude;
+
     @Column(name = "joined_at")
     private LocalDateTime joinedAt;
+
+    @Column(name = "time_weight")
+    private BigDecimal timeWeight;
+
+    @Column(name = "transfer_weight")
+    private BigDecimal transferWeight;
+
+    @Column(name = "cost_weight")
+    private BigDecimal costWeight;
 
     @PrePersist
     protected void onCreate() {
@@ -69,5 +88,27 @@ public class MeetingMembers {
         member.participantName = participantName;
         member.participantToken = participantToken;
         return member;
+    }
+
+    // 참여자 출발지 등록 및 수정
+    public void updateDeparture(
+            String departureName,
+            Double latitude,
+            Double longitude
+    ) {
+        this.departureName = departureName;
+        this.latitude = latitude;
+        this.longitude = longitude;
+    }
+
+    // 참여자 이동 선호도 등록 및 수정
+    public void updatePreferences(
+            BigDecimal timeWeight,
+            BigDecimal transferWeight,
+            BigDecimal costWeight
+    ) {
+        this.timeWeight = timeWeight;
+        this.transferWeight = transferWeight;
+        this.costWeight = costWeight;
     }
 }

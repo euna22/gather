@@ -80,7 +80,11 @@ public class KakaoLocalClient {
             return body;
 
         } catch(RestClientResponseException e) {
-            throw new RuntimeException("카카오 API 호출 실패 " + e.getStatusCode().value());
+            throw new RuntimeException(
+                    "카카오 API 호출 실패 " +
+                            e.getStatusCode().value() +
+                            " / 응답: " + e.getResponseBodyAsString()
+            );
         } catch(RestClientException e) {
             throw new RuntimeException("카카오 API 호출 실패 " + e.getClass().getSimpleName());
         }

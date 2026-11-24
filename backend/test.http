@@ -1,1 +1,41 @@
-GET http://localhost:8080/api/users/me
+
+
+### 수정된 일정 확인
+GET http://localhost:8080/api/meetings
+
+### 참여자 출발지 수정
+PUT http://localhost:8080/api/meetings/1/departure
+Content-Type: application/json
+Authorization: Bearer eyJhbGciOiJIUzM4NCJ9.eyJzdWIiOiIxIiwiaWF0IjoxNzk1NDE2NTIwLCJleHAiOjE3OTU1MDI5MjB9.Y_tWmD7xYBRhaghlaK-rBCne_IB54gRnfpZbOwgATFXEqCMblpOuduAcJdNMsZy7
+
+{
+  "departureName": "서울어린이대공원",
+  "latitude": 37.5665,
+  "longitude": 126.9780
+}
+
+### 비회원 모임 참여 및 토큰 발급
+POST http://localhost:8080/api/meetings/1/join
+Content-Type: application/json
+
+{
+  "participantName": "테스트 비회원"
+}
+
+### 모임장
+DELETE http://localhost:8080/api/meetings/1
+Authorization: Bearer eyJhbGciOiJIUzM4NCJ9.eyJzdWIiOiIxIiwiaWF0IjoxNzk1NDg2NTUxLCJleHAiOjE3OTU1NzI5NTF9.sSy3gs0Z0U0_lUtkuRHrPOz4xGhHEZOLBtxZcbtUPWFQm1JaR0HRkJQ1-4jRADmf
+
+### 일반 참여자는 모임 삭제 불가
+DELETE http://localhost:8080/api/meetings/1
+Authorization: Bearer eyJhbGciOiJIUzM4NCJ9.eyJzdWIiOiIyIiwiaWF0IjoxNzk1NDg2MjkyLCJleHAiOjE3OTU1NzI2OTJ9.jOZYt5HXTdqKSUgNP1l80veIZUAtSJm6qckEJ7RGrgSECBnplnEMFvSG9c1s34T3
+
+### 비회원 참여자는 모임 삭제 불가
+DELETE http://localhost:8080/api/meetings/1
+X-Participant-Token: ENxQV5UqY4c87Lr1Zvs2QZmdT66W1gso16USxSIr21w
+
+### 로그인하지 않은 사용자는 삭제 불가
+DELETE http://localhost:8080/api/meetings/1
+
+####
+GET http://localhost:8080/api/meetings/1

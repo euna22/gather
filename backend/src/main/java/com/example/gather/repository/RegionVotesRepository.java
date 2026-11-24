@@ -15,4 +15,7 @@ public interface RegionVotesRepository extends JpaRepository<RegionVotes, Long> 
     long countByMeeting_Id(Long meetingId);
 
     long countByMeeting_IdAndRegion_Id(Long meetingId, Long regionId);
+
+    // 모임 삭제 시 해당 모임의 투표 기록 삭제
+    void deleteAllByMeeting_Id(Long meetingId);
 }

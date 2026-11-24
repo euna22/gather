@@ -34,8 +34,8 @@ public class MeetingRecommendService {
         }
 
         Map<Long, MemberRow> members = new LinkedHashMap<>();
-        for(MemberRow m : meetingRecommendRepository.findMembers(meetingId)) {
-            members.putIfAbsent(m.userId(), m);
+        for (MemberRow m : meetingRecommendRepository.findMembers(meetingId)) {
+            members.putIfAbsent(m.meetingMemberId(), m);
         }
 
         if(members.isEmpty()) {
@@ -61,8 +61,12 @@ public class MeetingRecommendService {
             if(!hasPref) {
                 warnings.add(label(m) + "님의 이동 선호도가 없어 시간·환승·비용을 동일하게 반영했습니다.");
             }
+            String participantId = m.userId() != null
+                    ? "user-" + m.userId()
+                    : "guest-" + m.meetingMemberId();
+
             participants.add(new AutoParticipant(
-                    String.valueOf(m.userId()),
+                    participantId,
                     m.departureName(),
                     m.latitude(), m.longitude(),
                     hasPref ? m.timeWeight() : 0,
@@ -89,7 +93,12 @@ public class MeetingRecommendService {
         meetingRecommendRepository.replaceRecommendations(meetingId, toSave);
 
         List<ParticipantInfo> used = members.values().stream()
-                .map(m -> new ParticipantInfo(m.userId(), m.name(), m.departureName()))
+                .map(m -> new ParticipantInfo(
+                        m.meetingMemberId(),
+                        m.userId(),
+                        m.name(),
+                        m.departureName()
+                ))
                 .toList();
         return new MeetingRecommendResponse(meetingId, result.center(), result.recommendation().weights(),
                 used, ranking, warnings);

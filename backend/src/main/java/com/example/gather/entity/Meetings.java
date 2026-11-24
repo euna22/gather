@@ -43,6 +43,11 @@ public class Meetings {
     @Column(name = "created_at")
     private LocalDateTime created_at;
 
+    // 일정 제목 수정
+    public void updateTitle(String title) {
+        this.title = title;
+    }
+
     public void startVoting() {
         if(this.voteStatus != VoteStatus.NOT_STARTED) {
             throw new IllegalArgumentException("투표를 시작할 수 없습니다.");

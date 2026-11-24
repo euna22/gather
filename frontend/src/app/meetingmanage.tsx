@@ -3,7 +3,6 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import type { ComponentProps } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useMeetings } from "@/stores/meeting-store";
 
 // Ionicons에서 사용할 수 있는 아이콘 이름
 type IconName = ComponentProps<typeof Ionicons>["name"];
@@ -70,11 +69,8 @@ export default function MeetingManageScreen() {
     ? params.title[0]
     : params.title;
 
-  const meetings = useMeetings();
-  const meeting = meetings.find((item) => item.id === meetingId);
-
-  const meetingTitle = meeting?.title ?? (title?.trim() || "새 일정");
-  const participantCount = meeting?.participantCount ?? 1;
+  const meetingTitle = title?.trim() || "새 일정";
+  const participantCount = 1;
 
   // 이전 화면으로 이동하고, 이전 화면이 없으면 홈으로 이동
   function goBack() {
@@ -95,28 +91,7 @@ export default function MeetingManageScreen() {
       },
     });
   }
-  if (meetingId && !meeting) {
-    return (
-      <SafeAreaView style={styles.container}>
-        <View style={styles.content}>
-          <Text style={styles.title}>일정을 찾을 수 없어요.</Text>
 
-          <Text style={styles.participantText}>
-          현재 일정은 임시 저장되어 새로고침하면 사라져요.
-          홈에서 다시 만들어 주세요.
-          </Text>
-
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => router.replace("/home")}
-            style={{ marginTop: 20, paddingVertical: 12 }}
-          >
-            <Text style={styles.actionText}>홈으로 돌아가기</Text>
-          </Pressable>
-        </View>
-      </SafeAreaView>
-    );
-  }
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView

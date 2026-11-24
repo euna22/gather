@@ -1,7 +1,8 @@
-import { createMeeting } from "@/stores/meeting-store";
+import { requestCreateMeeting } from "@/api/meeting";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useRouter } from "expo-router";
 import { useState } from "react";
+
 import {
   Alert,
   Pressable,
@@ -9,8 +10,8 @@ import {
   StyleSheet,
   TextInput,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 
+import { SafeAreaView } from "react-native-safe-area-context";
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
 
@@ -32,31 +33,40 @@ export default function MakeMeeting() {
   const [meetingName, setMeetingName] = useState("");
   const [nameError, setNameError] = useState("");
 
-function handleCreateMeeting() {
-  const title = meetingName.trim();
+  async function handleCreateMeeting() {
+    const title = meetingName.trim();
 
-  if (!title) {
-    setNameError("일정 이름을 입력해 주세요.");
-    return;
+    if (!title) {
+      setNameError("일정 이름을 입력해 주세요.");
+      return;
+    }
+
+    if (title.length > 30) {
+      setNameError("일정 이름은 30자 이하로 입력해 주세요.");
+      return;
+    }
+
+    try {
+      const meeting = await requestCreateMeeting(title);
+
+      router.replace({
+        pathname: "/meetingmanage",
+        params: {
+          meetingId: String(meeting.meetingId),
+          title: meeting.title,
+        },
+      });
+    } catch (error) {
+      console.error("모임 생성 실패:", error);
+
+      Alert.alert(
+          "모임 생성 실패",
+          error instanceof Error
+              ? error.message
+              : "모임을 생성하는 중 오류가 발생했습니다."
+      );
+    }
   }
-
-  if (title.length > 30) {
-    setNameError("일정 이름은 30자 이하로 입력해 주세요.");
-    return;
-  }
-
-  // 먼저 일정 목록에 저장
-  const meeting = createMeeting(title);
-
-  // 생성한 일정의 관리 화면으로 이동
-  router.replace({
-    pathname: "/meetingmanage",
-    params: {
-      meetingId: meeting.id,
-      title: meeting.title,
-    },
-  });
-}
 
   return (
     <SafeAreaView style={styles.container}>

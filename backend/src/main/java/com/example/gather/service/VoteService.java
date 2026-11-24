@@ -1,9 +1,6 @@
 package com.example.gather.service;
 
-import com.example.gather.dto.CandidateResponse;
-import com.example.gather.dto.VoteConfirmResponse;
-import com.example.gather.dto.VoteRequest;
-import com.example.gather.dto.VoteStatusResponse;
+import com.example.gather.dto.*;
 import com.example.gather.entity.*;
 import com.example.gather.repository.*;
 import lombok.RequiredArgsConstructor;
@@ -145,6 +142,32 @@ public class VoteService {
                 winner.getRegionName(),
                 meeting.getVoteStatus().name()
         );
+    }
+
+    @Transactional(readOnly = true)
+    public VoteResultResponse getVoteResult(Long meetingId, Long userId) {
+
+        regionVotesRepository.findByMeeting_IdAndUser_Id(meetingId, userId)
+                .orElseThrow(() -> new IllegalArgumentException("접근할 수 없는 모임입니다."));
+
+        RegionVotes vote = regionVotesRepository.findByMeeting_Id(meetingId)
+                .orElseThrow(() -> new IllegalArgumentException("투표 결과가 없습니다."));
+
+        CandidateRegions region = vote.getRegion();
+
+        CandidateRegionResponse regionResponse = CandidateRegionResponse.builder()
+                .id(region.getId())
+                .regionName(region.getRegionName())
+                .latitude(region.getLatitude())
+                .longitude(region.getLongitude())
+                .recommendationRank(region.getRecommendationRank())
+                .isRecommendation(region.getIsRecommendation())
+                .build();
+
+        return VoteResultResponse.builder()
+                .meetingId(vote.getMeeting().getId())
+                .region(regionResponse)
+                .build();
     }
 
     private Meetings getMeeting(Long meetingId) {

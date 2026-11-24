@@ -76,7 +76,8 @@ public class MeetingPlacesService {
                 request.getRegionName(),
                 request.getCategory(),
                 request.getLatitude(),
-                request.getLongitude()
+                request.getLongitude(),
+                request.getMemo()
         );
 
         MeetingPlaces saved = meetingPlacesRepository.save(place);
@@ -126,7 +127,8 @@ public class MeetingPlacesService {
                 request.getRegionName(),
                 request.getCategory(),
                 request.getLatitude(),
-                request.getLongitude()
+                request.getLongitude(),
+                request.getMemo()
         );
 
         return toResponse(place);
@@ -161,7 +163,8 @@ public class MeetingPlacesService {
                 place.getRegionName(),
                 place.getCategory(),
                 place.getLatitude(),
-                place.getLongitude()
+                place.getLongitude(),
+                place.getMemo()
         );
     }
 }

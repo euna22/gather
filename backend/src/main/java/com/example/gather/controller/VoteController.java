@@ -2,6 +2,7 @@ package com.example.gather.controller;
 
 import com.example.gather.dto.VoteConfirmResponse;
 import com.example.gather.dto.VoteRequest;
+import com.example.gather.dto.VoteResultResponse;
 import com.example.gather.dto.VoteStatusResponse;
 import com.example.gather.security.AuthPrincipal;
 import com.example.gather.security.MeetingAccessValidator;
@@ -61,5 +62,15 @@ public class VoteController {
         meetingAccessValidator.validate(principal, meetingId);
 
         return ResponseEntity.ok(voteService.confirmVoting(meetingId, principal.id()));
+    }
+
+    @GetMapping("/result")
+    public ResponseEntity<VoteResultResponse> getVoteResult(
+            @AuthenticationPrincipal AuthPrincipal principal,
+            @PathVariable Long meetingId) {
+
+        meetingAccessValidator.validate(principal, meetingId);
+
+        return ResponseEntity.ok(voteService.getVoteResult(meetingId, principal.id()));
     }
 }

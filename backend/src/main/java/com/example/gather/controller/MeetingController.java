@@ -1,4 +1,3 @@
-
 package com.example.gather.controller;
 
 import com.example.gather.dto.MeetingCreateRequest;
@@ -14,6 +13,7 @@ import com.example.gather.security.AuthPrincipal;
 import com.example.gather.service.MeetingService;
 import com.example.gather.util.ParticipantTokenUtil;
 import lombok.RequiredArgsConstructor;
+import com.example.gather.dto.MeetingUpdateRequest;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -21,6 +21,8 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
+import com.example.gather.dto.DepartureRequest;
+import com.example.gather.dto.PreferenceRequest;
 
 import java.util.List;
 import java.util.Map;
@@ -73,13 +75,23 @@ public class MeetingController {
             @AuthenticationPrincipal AuthPrincipal principal,
             @RequestBody MeetingCreateRequest request) {
 
-        if(principal == null) {
-            throw new IllegalArgumentException("인증이 필요합니다.");
-        } else if(principal.isGuest()) {
-            throw new IllegalArgumentException("로그인한 사용자만 이용할 수 있습니다.");
-        } else {
-            Meetings meetings = meetingService.createMeeting(principal.id(), request);
-            return ResponseEntity.ok(meetings);
+        // 로그인한 회원만 모임 생성 가능
+        if (principal == null || !principal.isUser()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body("로그인이 필요합니다.");
+        }
+
+        try {
+            Meetings meeting = meetingService.createMeeting(principal.id(), request);
+
+            return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
+                    "meetingId", meeting.getId(),
+                    "title", meeting.getTitle(),
+                    "createdAt", meeting.getCreated_at()
+            ));
+
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
         }
     }
 
@@ -142,5 +154,157 @@ public class MeetingController {
         return ResponseEntity.status(HttpStatus.CREATED).body(
                 new MeetingJoinResponse(
                         guest.getId(), true, guest.getParticipantName(), rawToken));
+    }
+
+    // 참여자 출발지 저장 및 수정
+    @PutMapping("/{meetingId}/departure")
+    public ResponseEntity<?> updateDeparture(
+            @PathVariable Long meetingId,
+            @AuthenticationPrincipal AuthPrincipal principal,
+            @RequestBody DepartureRequest request
+    ) {
+        if (principal == null
+                || (!principal.isUser() && !principal.isGuest())) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body("참여자 인증이 필요합니다.");
+        }
+
+        try {
+            Long userId = principal.isUser() ? principal.id() : null;
+            Long guestMemberId = principal.isGuest() ? principal.id() : null;
+
+            meetingService.updateDeparture(
+                    meetingId,
+                    userId,
+                    guestMemberId,
+                    request
+            );
+
+            return ResponseEntity.ok(Map.of(
+                    "message", "출발지가 저장되었습니다."
+            ));
+
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
+    }
+
+    // 참여자 이동 선호도 저장 및 수정
+    @PutMapping("/{meetingId}/preferences")
+    public ResponseEntity<?> updatePreferences(
+            @PathVariable Long meetingId,
+            @AuthenticationPrincipal AuthPrincipal principal,
+            @RequestBody PreferenceRequest request
+    ) {
+        if (principal == null
+                || (!principal.isUser() && !principal.isGuest())) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body("참여자 인증이 필요합니다.");
+        }
+
+        try {
+            Long userId = principal.isUser() ? principal.id() : null;
+            Long guestMemberId = principal.isGuest() ? principal.id() : null;
+
+            meetingService.updatePreferences(
+                    meetingId,
+                    userId,
+                    guestMemberId,
+                    request
+            );
+
+            return ResponseEntity.ok(Map.of(
+                    "message", "이동 선호도가 저장되었습니다."
+            ));
+
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
+    }
+
+    // 일정 수정 (모임장 전용)
+    @PatchMapping("/{meetingId}")
+    public ResponseEntity<?> updateMeeting(
+            @PathVariable Long meetingId,
+            @AuthenticationPrincipal AuthPrincipal principal,
+            @RequestBody MeetingUpdateRequest request
+    ) {
+        // 1. 인증 여부 확인
+        if (principal == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body("참여자 인증이 필요합니다.");
+        }
+
+        // 2. 비회원은 모임 제목 수정 권한 없음
+        if (principal.isGuest()) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body("모임장만 일정을 수정할 수 있습니다.");
+        }
+
+        // 3. 회원만 수정 요청 가능
+        if (!principal.isUser()) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body("일정 수정 권한이 없습니다.");
+        }
+
+        try {
+            // 2. Service에서 일정 수정
+            Meetings meeting = meetingService.updateMeeting(
+                    meetingId,
+                    principal.id(),
+                    request
+            );
+
+            // 3. 수정 결과 반환
+            return ResponseEntity.ok(Map.of(
+                    "meetingId", meeting.getId(),
+                    "title", meeting.getTitle(),
+                    "createdAt", meeting.getCreated_at()
+            ));
+
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
+    }
+
+    // 모임 삭제 (모임장 전용)
+    @DeleteMapping("/{meetingId}")
+    public ResponseEntity<?> deleteMeeting(
+            @PathVariable Long meetingId,
+            @AuthenticationPrincipal AuthPrincipal principal
+    ) {
+        // 1. 인증 여부 확인
+        if (principal == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body("참여자 인증이 필요합니다.");
+        }
+
+        // 2. 비회원은 모임 삭제 권한 없음
+        if (principal.isGuest()) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body("모임장만 일정을 삭제할 수 있습니다.");
+        }
+
+        // 3. 회원만 삭제 요청 가능
+        if (!principal.isUser()) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body("일정 삭제 권한이 없습니다.");
+        }
+
+        try {
+            // 4. Service에서 삭제 및 모임장 권한 확인
+            meetingService.deleteMeeting(
+                    meetingId,
+                    principal.id()
+            );
+
+            // 5. 삭제 성공 응답
+            return ResponseEntity.ok(Map.of(
+                    "message", "일정이 삭제되었습니다."
+            ));
+
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
     }
 }

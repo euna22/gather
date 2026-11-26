@@ -169,27 +169,53 @@ export default function HomeScreen() {
           </Pressable>
         </View>
 
-        {/* 초대 참여: 구현 예정 */}
-        <View style={styles.inviteCard}>
-          <View style={styles.inviteIcon}>
+        {/* 초대 참여 */}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="초대 링크 또는 코드로 참여하기"
+          onPress={() => router.push("/joinmeeting")}
+          style={({ pressed }) => [
+            styles.inviteCard,
+            {
+              backgroundColor: COLORS.white,
+              borderColor: COLORS.border,
+            },
+            pressed && styles.pressed,
+          ]}
+        >
+          <View
+            style={[
+              styles.inviteIcon,
+              { backgroundColor: COLORS.mint },
+            ]}
+          >
             <Ionicons
               name="link-outline"
               size={21}
-              color={COLORS.disabledText}
+              color={COLORS.primary}
             />
           </View>
 
           <View style={styles.inviteBody}>
-            <Text style={styles.inviteTitle}>초대 링크로 참여</Text>
+            <Text
+              style={[
+                styles.inviteTitle,
+                { color: COLORS.primary },
+              ]}
+            >
+              초대 링크로 참여
+            </Text>
             <Text style={styles.inviteDescription}>
-              친구가 만든 약속에 함께해요.
+              전달받은 링크나 코드를 입력해요.
             </Text>
           </View>
 
-          <View style={styles.pendingBadge}>
-            <Text style={styles.pendingBadgeText}>준비 중</Text>
-          </View>
-        </View>
+          <Ionicons
+            name="arrow-forward"
+            size={22}
+            color={COLORS.primary}
+          />
+        </Pressable>
 
         {/* 진행 중인 약속 */}
         <View style={styles.sectionHeader}>
@@ -551,6 +577,7 @@ const styles = StyleSheet.create({
     width: 30,
     alignItems: "center",
     justifyContent: "center",
+    borderRadius: 7,
   },
   inviteBody: {
     flex: 1,

@@ -53,3 +53,7 @@ gather:
   candidate:
     max: 6
     initial-radius: 3000
+
+gemini:
+  api-key:
+  model:

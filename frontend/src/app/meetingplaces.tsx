@@ -1,6 +1,6 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -36,6 +36,11 @@ import {
   type SavedPlace,
 } from "@/api/saved-places";
 
+import { getVoteResultApi, getVoteStatusApi } from "@/api/region-votes";
+
+import RegionMapPicker from "@/components/region-map-picker";
+import type { MapSelection } from "@/utils/map-selection";
+
 import { MeetingComments } from "@/components/meeting-comments";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useMeeting } from "@/hooks/use-my-meetings";
@@ -54,9 +59,7 @@ const C = {
 };
 
 function messageOf(error: unknown): string {
-  return error instanceof Error
-    ? error.message
-    : "요청을 처리하지 못했어요.";
+  return error instanceof Error ? error.message : "요청을 처리하지 못했어요.";
 }
 
 function Button({
@@ -90,14 +93,117 @@ function Button({
   );
 }
 
+type ConfirmedRegionState =
+  | { status: "loading" }
+  | { status: "pending" }
+  | { status: "confirmed"; name: string }
+  | { status: "error"; message: string };
+
+function ConfirmedRegionCard({
+  meetingId,
+  reloadKey,
+  disabled,
+}: {
+  meetingId: string;
+  reloadKey: number;
+  disabled: boolean;
+}) {
+  const [state, setState] = useState<ConfirmedRegionState>({
+    status: "loading",
+  });
+  const [retryKey, setRetryKey] = useState(0);
+
+  useFocusEffect(
+    useCallback(() => {
+      const controller = new AbortController();
+      setState({ status: "loading" });
+
+      async function load() {
+        try {
+          const snapshot = await getVoteStatusApi(meetingId, controller.signal);
+          if (controller.signal.aborted) return;
+
+          if (snapshot.voteStatus !== "COMPLETED") {
+            setState({ status: "pending" });
+            return;
+          }
+
+          const result = await getVoteResultApi(meetingId, controller.signal);
+          if (!controller.signal.aborted) {
+            setState({ status: "confirmed", name: result.confirmedRegionName });
+          }
+        } catch (caught: unknown) {
+          if (!controller.signal.aborted) {
+            setState({ status: "error", message: messageOf(caught) });
+          }
+        }
+      }
+
+      void load();
+      return () => controller.abort();
+    }, [meetingId, reloadKey, retryKey]),
+  );
+
+  return (
+    <View style={s.regionCard}>
+      <View style={s.regionHeading}>
+        <Ionicons name="location-outline" size={23} color={C.primary} />
+        <Text style={s.regionLabel}>만남 지역</Text>
+      </View>
+
+      {state.status === "loading" && (
+        <View style={s.regionHeading}>
+          <ActivityIndicator color={C.primary} />
+          <Text style={s.description}>만남 지역을 확인하고 있어요.</Text>
+        </View>
+      )}
+
+      {state.status === "confirmed" && (
+        <>
+          <Text style={s.regionName}>{state.name}</Text>
+          <Text style={s.description}>투표로 확정된 만남 지역이에요.</Text>
+        </>
+      )}
+
+      {state.status === "pending" && (
+        <Text style={s.description}>만남 지역이 아직 확정되지 않았어요.</Text>
+      )}
+
+      {state.status === "error" && (
+        <>
+          <Text accessibilityRole="alert" style={s.error}>
+            만남 지역을 불러오지 못했어요. {state.message}
+          </Text>
+          <Button
+            title="지역 다시 불러오기"
+            secondary
+            disabled={disabled}
+            onPress={() => setRetryKey((value) => value + 1)}
+          />
+        </>
+      )}
+    </View>
+  );
+}
+
+function ConfirmedDateTimeCard() {
+  return (
+    <View style={s.regionCard}>
+      <View style={s.regionHeading}>
+        <Ionicons name="calendar-outline" size={23} color={C.primary} />
+        <Text style={s.regionLabel}>확정된 날짜·시간</Text>
+      </View>
+      <Text style={s.description}>
+        연결되면 확정된 날짜와 시간이 여기에 표시돼요.
+      </Text>
+    </View>
+  );
+}
+
 function Notice({ text }: { text: string }) {
   return (
     <View style={s.notice}>
-      <Ionicons
-        name="information-circle-outline"
-        size={21}
-        color={C.primary}
-      />
+      <Ionicons name="information-circle-outline" size={21} color={C.primary} />
       <Text style={s.noticeText}>{text}</Text>
     </View>
   );
@@ -121,11 +227,7 @@ export default function MeetingPlacesScreen() {
     ? params.meetingId[0]
     : params.meetingId;
 
-  const {
-    user,
-    loading: userLoading,
-    error: userError,
-  } = useCurrentUser();
+  const { user, loading: userLoading, error: userError } = useCurrentUser();
 
   const {
     meeting,
@@ -191,6 +293,7 @@ export default function MeetingPlacesScreen() {
       meetingTitle={meeting.title}
       currentUserId={String(user.userId)}
       onBack={goBack}
+      onConfirm={() => router.replace("/home")}
     />
   );
 }
@@ -200,11 +303,13 @@ function PlacesContent({
   meetingTitle,
   currentUserId,
   onBack,
+  onConfirm,
 }: {
   meetingId: string;
   meetingTitle: string;
   currentUserId: string;
   onBack: () => void;
+  onConfirm: () => void;
 }) {
   const [mode, setMode] = useState<Mode>("list");
   const [places, setPlaces] = useState<MeetingPlace[]>([]);
@@ -212,6 +317,7 @@ function PlacesContent({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selected, setSelected] = useState<MeetingPlace | null>(null);
   const [draft, setDraft] = useState<PlaceDraft>(emptyPlaceDraft);
+  const [mapOpen, setMapOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [shareQuery, setShareQuery] = useState("");
 
@@ -248,10 +354,7 @@ function PlacesContent({
 
     async function load() {
       try {
-        const data = await getMeetingPlacesApi(
-          meetingId,
-          controller.signal,
-        );
+        const data = await getMeetingPlacesApi(meetingId, controller.signal);
 
         if (!controller.signal.aborted && alive.current) {
           setPlaces(data);
@@ -326,6 +429,7 @@ function PlacesContent({
   }
 
   function clearMessages() {
+    setMapOpen(false);
     setError("");
     setSuccess("");
   }
@@ -380,8 +484,47 @@ function PlacesContent({
       name: selected.name,
       region: selected.region,
       category: selected.category,
+      memo: selected.memo ?? "",
+      latitude: selected.latitude,
+      longitude: selected.longitude,
     });
     setMode("form");
+  }
+
+  function selectLocation(selection: MapSelection) {
+    if (isLocked() || mode !== "form") return;
+    const name = selection.regionName.trim();
+    if (!name || name.length > 80) {
+      setError(
+        "선택한 장소 이름은 1~80자여야 해요. 다른 검색 결과를 선택해 주세요.",
+      );
+      return;
+    }
+    const region = selection.address.trim() || selection.regionName.trim();
+    if (!region || region.length > 120) {
+      setError(
+        "선택한 위치의 주소는 1~120자여야 해요. 다른 검색 결과를 선택해 주세요.",
+      );
+      return;
+    }
+    if (
+      !Number.isFinite(selection.latitude) ||
+      Math.abs(selection.latitude) > 90 ||
+      !Number.isFinite(selection.longitude) ||
+      Math.abs(selection.longitude) > 180
+    ) {
+      setError("지도에서 올바른 위치를 다시 선택해 주세요.");
+      return;
+    }
+    setDraft((current) => ({
+      ...current,
+      name,
+      region,
+      latitude: selection.latitude,
+      longitude: selection.longitude,
+    }));
+    setMapOpen(false);
+    setError("");
   }
 
   function changeDraft(field: keyof PlaceDraft, value: string) {
@@ -461,6 +604,7 @@ function PlacesContent({
   }
 
   function savePlace() {
+    if (mapOpen || isLocked()) return;
     if (selected && selected.userId !== currentUserId) {
       setError("내가 등록한 장소만 수정할 수 있어요.");
       return;
@@ -468,11 +612,7 @@ function PlacesContent({
 
     void run(async (signal) => {
       const result = selected
-        ? await updateMeetingPlaceApi(
-            meetingId,
-            selected.meetingPlaceId,
-            draft,
-          )
+        ? await updateMeetingPlaceApi(meetingId, selected.meetingPlaceId, draft)
         : await createMeetingPlaceApi(meetingId, draft);
 
       if (!canApply(signal)) return;
@@ -482,9 +622,7 @@ function PlacesContent({
       setMode("detail");
       setQuery("");
       setSuccess(
-        selected
-          ? "장소 정보를 수정했어요."
-          : "모임에 장소를 등록했어요.",
+        selected ? "장소 정보를 수정했어요." : "모임에 장소를 등록했어요.",
       );
     });
   }
@@ -544,21 +682,30 @@ function PlacesContent({
       place.region,
       place.category,
       place.sourceUrl,
-    ].join(" ").toLocaleLowerCase().includes(word);
+    ]
+      .join(" ")
+      .toLocaleLowerCase()
+      .includes(word);
   }
 
   const visiblePlaces = places.filter((place) => matches(place, query));
-  const visibleSaved = savedPlaces.filter((place) => matches(place, shareQuery));
-  const categories = [...new Set<string>([
-    ...PLACE_CATEGORIES,
-    draft.category,
-  ])];
+  const visibleSaved = savedPlaces.filter((place) =>
+    matches(place, shareQuery),
+  );
+  const categories = [
+    ...new Set<string>([...PLACE_CATEGORIES, draft.category]),
+  ];
 
   const title =
-    mode === "list" ? "모임 장소 관리"
-      : mode === "share" ? "관심 장소에서 가져오기"
-        : mode === "detail" ? "모임 장소 상세"
-          : selected ? "모임 장소 수정" : "모임 장소 직접 추가";
+    mode === "list"
+      ? "모임 일정 확정"
+      : mode === "share"
+        ? "관심 장소에서 가져오기"
+        : mode === "detail"
+          ? "모임 장소 상세"
+          : selected
+            ? "모임 장소 수정"
+            : "모임 장소 직접 추가";
 
   return (
     <SafeAreaView style={s.container}>
@@ -600,6 +747,17 @@ function PlacesContent({
 
           <Text style={s.meetingTitle}>{meetingTitle}</Text>
 
+          {(mode === "list" || mode === "share") && (
+            <>
+              <ConfirmedDateTimeCard />
+              <ConfirmedRegionCard
+                meetingId={meetingId}
+                reloadKey={reloadKey}
+                disabled={locked}
+              />
+            </>
+          )}
+
           {!!success && (
             <View style={s.successBox}>
               <Text style={s.successText}>{success}</Text>
@@ -607,7 +765,9 @@ function PlacesContent({
           )}
 
           {!!error && !deleteOpen && (
-            <Text accessibilityRole="alert" style={s.error}>{error}</Text>
+            <Text accessibilityRole="alert" style={s.error}>
+              {error}
+            </Text>
           )}
 
           {busy && (
@@ -691,10 +851,7 @@ function PlacesContent({
                         accessibilityRole="button"
                         disabled={locked}
                         onPress={() => openDetail(place)}
-                        style={({ pressed }) => [
-                          s.card,
-                          pressed && s.pressed,
-                        ]}
+                        style={({ pressed }) => [s.card, pressed && s.pressed]}
                       >
                         <View style={s.between}>
                           <Badge text={place.category} />
@@ -705,9 +862,7 @@ function PlacesContent({
                           </Text>
                         </View>
 
-                        <Text style={s.cardTitle}>
-                          {getPlaceTitle(place)}
-                        </Text>
+                        <Text style={s.cardTitle}>{getPlaceTitle(place)}</Text>
                         <Text style={s.description}>
                           {place.region || "지역 미입력"}
                         </Text>
@@ -725,6 +880,14 @@ function PlacesContent({
                   )}
                 </>
               )}
+              <Button
+                title="모임 일정 확정"
+                disabled={locked || loading}
+                onPress={() => {
+                  if (isLocked() || loading) return;
+                  onConfirm();
+                }}
+              />
             </>
           )}
 
@@ -745,8 +908,8 @@ function PlacesContent({
                 <View style={s.empty}>
                   <Text style={s.emptyTitle}>저장한 관심 장소가 없어요.</Text>
                   <Text style={s.centerText}>
-                    홈의 관심 장소에서 먼저 저장하거나,
-                    모임에 장소를 직접 추가해 주세요.
+                    홈의 관심 장소에서 먼저 저장하거나, 모임에 장소를 직접
+                    추가해 주세요.
                   </Text>
                 </View>
               ) : visibleSaved.length === 0 ? (
@@ -797,9 +960,11 @@ function PlacesContent({
               )}
 
               <Button
-                title={busy
-                  ? "공유 중..."
-                  : `선택한 ${selectedIds.length}개 장소 공유`}
+                title={
+                  busy
+                    ? "공유 중..."
+                    : `선택한 ${selectedIds.length}개 장소 공유`
+                }
                 disabled={locked || selectedIds.length === 0}
                 onPress={confirmShare}
               />
@@ -835,6 +1000,11 @@ function PlacesContent({
                 <Text style={s.label}>지역 및 위치</Text>
                 <Text style={s.description}>
                   {selected.region || "지역 미입력"}
+                </Text>
+
+                <Text style={[s.label, s.topSpace]}>모임 장소 메모</Text>
+                <Text selectable style={s.description}>
+                  {selected.memo || "등록된 메모가 없어요."}
                 </Text>
 
                 <Text style={[s.label, s.topSpace]}>등록 방식</Text>
@@ -915,29 +1085,39 @@ function PlacesContent({
                 style={s.input}
               />
 
-              <Text style={s.fieldLabel}>장소 이름</Text>
-              <TextInput
-                value={draft.name}
-                editable={!locked}
-                onChangeText={(value) => changeDraft("name", value)}
-                accessibilityLabel="장소 이름"
-                placeholder="예: 서울숲 베이커리 카페"
-                placeholderTextColor={C.muted}
-                maxLength={80}
-                style={s.input}
-              />
-
-              <Text style={s.fieldLabel}>지역 또는 위치</Text>
-              <TextInput
-                value={draft.region}
-                editable={!locked}
-                onChangeText={(value) => changeDraft("region", value)}
-                accessibilityLabel="지역 또는 위치"
-                placeholder="예: 서울 성수동"
-                placeholderTextColor={C.muted}
-                maxLength={120}
-                style={s.input}
-              />
+              <Text style={s.fieldLabel}>장소 검색 및 선택</Text>
+              <View style={s.card}>
+                <Text style={s.cardTitle}>
+                  {draft.name || "저장할 장소를 지도에서 선택해 주세요."}
+                </Text>
+                {!!draft.region && (
+                  <Text style={s.description}>{draft.region}</Text>
+                )}
+                <Text style={s.description}>
+                  지도에서 장소 이름을 검색하고 결과를 선택하면 이름과 주소가
+                  함께 채워져요.
+                </Text>
+                <Button
+                  title={
+                    mapOpen
+                      ? "지도 닫기"
+                      : draft.latitude != null && draft.longitude != null
+                        ? "다른 장소 선택"
+                        : "지도에서 장소 검색"
+                  }
+                  secondary
+                  disabled={locked}
+                  onPress={() => setMapOpen((value) => !value)}
+                />
+              </View>
+              {mapOpen && (
+                <>
+                  <RegionMapPicker onSelect={selectLocation} />
+                  <Text style={s.description}>
+                    선택하지 않고 지도를 닫으면 기존 장소 정보가 유지돼요.
+                  </Text>
+                </>
+              )}
 
               <Text style={s.fieldLabel}>카테고리</Text>
               <View style={s.chips}>
@@ -951,32 +1131,54 @@ function PlacesContent({
                     }}
                     disabled={locked}
                     onPress={() => changeDraft("category", item)}
-                    style={[
-                      s.chip,
-                      draft.category === item && s.selectedChip,
-                    ]}
+                    style={[s.chip, draft.category === item && s.selectedChip]}
                   >
-                    <Text style={[
-                      s.chipText,
-                      draft.category === item && s.selectedChipText,
-                    ]}>
+                    <Text
+                      style={[
+                        s.chipText,
+                        draft.category === item && s.selectedChipText,
+                      ]}
+                    >
                       {item}
                     </Text>
                   </Pressable>
                 ))}
               </View>
 
+              <Text style={s.fieldLabel}>모임 장소 메모</Text>
+              <TextInput
+                value={draft.memo ?? ""}
+                editable={!locked}
+                onChangeText={(value) => changeDraft("memo", value)}
+                accessibilityLabel="모임 장소 메모"
+                placeholder="예: 예약 필요, 함께 가고 싶은 이유"
+                placeholderTextColor={C.muted}
+                multiline
+                maxLength={255}
+                textAlignVertical="top"
+                style={[s.input, { minHeight: 130 }]}
+              />
+              <Text style={s.description}>
+                {(draft.memo ?? "").length}/255자 · 모임 참여자에게 함께 보여요.
+              </Text>
+
               <Notice
-                text={selected
-                  ? "이 모임에 등록된 장소 정보를 수정해요. URL, 장소 이름, 지역 중 하나 이상 입력해 주세요."
-                  : "이 모임에만 장소를 등록해요. 개인 관심 장소에는 추가되지 않아요. URL, 장소 이름, 지역 중 하나 이상 입력해 주세요."}
+                text={
+                  selected
+                    ? "이 모임에 등록된 장소 정보를 수정해요. 지도에서 장소를 선택하거나 원문 URL을 입력해 주세요."
+                    : "이 모임에만 장소를 등록해요. 개인 관심 장소에는 추가되지 않아요. 지도에서 장소를 선택하거나 원문 URL을 입력해 주세요."
+                }
               />
 
               <Button
-                title={busy
-                  ? "저장 중..."
-                  : selected ? "변경 내용 저장" : "모임에 장소 등록"}
-                disabled={locked}
+                title={
+                  busy
+                    ? "저장 중..."
+                    : selected
+                      ? "변경 내용 저장"
+                      : "모임에 장소 등록"
+                }
+                disabled={locked || mapOpen}
                 onPress={savePlace}
               />
               <Button
@@ -1007,7 +1209,9 @@ function PlacesContent({
             </Text>
 
             {!!error && (
-              <Text accessibilityRole="alert" style={s.error}>{error}</Text>
+              <Text accessibilityRole="alert" style={s.error}>
+                {error}
+              </Text>
             )}
 
             <Button
@@ -1032,152 +1236,296 @@ const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: C.background },
   flex: { flex: 1 },
   content: {
-    width: "100%", maxWidth: 480, alignSelf: "center",
-    padding: 20, paddingBottom: 36,
+    width: "100%",
+    maxWidth: 480,
+    alignSelf: "center",
+    padding: 20,
+    paddingBottom: 36,
   },
   header: {
-    flexDirection: "row", alignItems: "center", marginBottom: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: 12,
   },
   headerTitle: {
-    flex: 1, fontSize: 20, lineHeight: 29,
-    fontWeight: "700", textAlign: "center", color: C.primary,
+    flex: 1,
+    fontSize: 20,
+    lineHeight: 29,
+    fontWeight: "700",
+    textAlign: "center",
+    color: C.primary,
   },
   pageTitle: {
-    fontSize: 24, lineHeight: 32, fontWeight: "700",
-    color: C.primary, marginBottom: 16,
+    fontSize: 24,
+    lineHeight: 32,
+    fontWeight: "700",
+    color: C.primary,
+    marginBottom: 16,
   },
   iconButton: {
-    width: 44, height: 44, alignItems: "center", justifyContent: "center",
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
   },
   meetingTitle: {
-    marginBottom: 10, fontSize: 13, lineHeight: 21,
-    textAlign: "center", color: C.muted,
+    marginBottom: 10,
+    fontSize: 13,
+    lineHeight: 21,
+    textAlign: "center",
+    color: C.muted,
+  },
+  regionCard: {
+    padding: 18,
+    marginTop: 8,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: C.border,
+    borderRadius: 20,
+    backgroundColor: C.mint,
+  },
+  regionHeading: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  regionLabel: {
+    fontSize: 14,
+    lineHeight: 22,
+    fontWeight: "700",
+    color: C.primary,
+  },
+  regionName: {
+    marginTop: 12,
+    fontSize: 23,
+    lineHeight: 32,
+    fontWeight: "700",
+    color: C.primary,
   },
   sectionTitle: {
-    marginTop: 28, marginBottom: 14, fontSize: 20,
-    lineHeight: 28, fontWeight: "700", color: C.text,
+    marginTop: 28,
+    marginBottom: 14,
+    fontSize: 20,
+    lineHeight: 28,
+    fontWeight: "700",
+    color: C.text,
   },
   between: {
-    flexDirection: "row", alignItems: "center",
-    justifyContent: "space-between", gap: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
   },
   card: {
-    padding: 18, marginTop: 14, borderWidth: 1,
-    borderColor: C.border, borderRadius: 20, backgroundColor: C.white,
+    padding: 18,
+    marginTop: 14,
+    borderWidth: 1,
+    borderColor: C.border,
+    borderRadius: 20,
+    backgroundColor: C.white,
   },
   selectedCard: {
-    borderColor: C.primary, backgroundColor: "#EAF7F1",
+    borderColor: C.primary,
+    backgroundColor: "#EAF7F1",
   },
   cardTitle: {
-    marginTop: 12, fontSize: 17, lineHeight: 25,
-    fontWeight: "700", color: C.text,
+    marginTop: 12,
+    fontSize: 17,
+    lineHeight: 25,
+    fontWeight: "700",
+    color: C.text,
   },
   cardFooter: { marginTop: 16 },
   badge: {
-    alignSelf: "flex-start", paddingHorizontal: 10,
-    paddingVertical: 4, borderRadius: 16, backgroundColor: C.mint,
+    alignSelf: "flex-start",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 16,
+    backgroundColor: C.mint,
   },
   badgeText: {
-    fontSize: 11, lineHeight: 18, fontWeight: "700", color: C.primary,
+    fontSize: 11,
+    lineHeight: 18,
+    fontWeight: "700",
+    color: C.primary,
   },
   smallText: { fontSize: 11, lineHeight: 18, color: C.muted },
   linkText: {
-    fontSize: 12, lineHeight: 19, fontWeight: "700", color: C.primary,
+    fontSize: 12,
+    lineHeight: 19,
+    fontWeight: "700",
+    color: C.primary,
   },
   label: {
-    fontSize: 13, lineHeight: 21, fontWeight: "700", color: C.text,
+    fontSize: 13,
+    lineHeight: 21,
+    fontWeight: "700",
+    color: C.text,
   },
   description: {
-    marginTop: 6, fontSize: 13, lineHeight: 21, color: C.muted,
+    marginTop: 6,
+    fontSize: 13,
+    lineHeight: 21,
+    color: C.muted,
   },
   centerText: {
-    marginTop: 10, fontSize: 13, lineHeight: 21,
-    color: C.muted, textAlign: "center",
+    marginTop: 10,
+    fontSize: 13,
+    lineHeight: 21,
+    color: C.muted,
+    textAlign: "center",
   },
   topSpace: { marginTop: 18 },
   input: {
-    minHeight: 52, paddingHorizontal: 14, paddingVertical: 12,
-    borderWidth: 1, borderColor: C.border, borderRadius: 14,
-    backgroundColor: C.white, fontSize: 14, color: C.text,
+    minHeight: 52,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderWidth: 1,
+    borderColor: C.border,
+    borderRadius: 14,
+    backgroundColor: C.white,
+    fontSize: 14,
+    color: C.text,
   },
   fieldLabel: {
-    marginTop: 20, marginBottom: 9, fontSize: 13,
-    lineHeight: 21, fontWeight: "700", color: C.text,
+    marginTop: 20,
+    marginBottom: 9,
+    fontSize: 13,
+    lineHeight: 21,
+    fontWeight: "700",
+    color: C.text,
   },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   chip: {
-    paddingHorizontal: 12, paddingVertical: 10, borderWidth: 1,
-    borderColor: C.border, borderRadius: 12, backgroundColor: C.white,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: C.border,
+    borderRadius: 12,
+    backgroundColor: C.white,
   },
   selectedChip: { borderColor: C.primary, backgroundColor: C.mint },
   chipText: { fontSize: 12, lineHeight: 18, color: C.muted },
   selectedChipText: { fontWeight: "700", color: C.primary },
   button: {
-    minHeight: 50, alignItems: "center", justifyContent: "center",
-    marginTop: 12, paddingVertical: 13, paddingHorizontal: 16,
-    borderRadius: 14, backgroundColor: C.primary,
+    minHeight: 50,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 12,
+    paddingVertical: 13,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    backgroundColor: C.primary,
   },
   buttonText: {
-    fontSize: 14, lineHeight: 22, fontWeight: "700",
-    textAlign: "center", color: C.white,
+    fontSize: 14,
+    lineHeight: 22,
+    fontWeight: "700",
+    textAlign: "center",
+    color: C.white,
   },
   secondaryButton: {
-    backgroundColor: C.white, borderWidth: 1, borderColor: C.border,
+    backgroundColor: C.white,
+    borderWidth: 1,
+    borderColor: C.border,
   },
   secondaryButtonText: { color: C.primary },
   disabled: { opacity: 0.45 },
   pressed: { opacity: 0.75 },
   notice: {
-    flexDirection: "row", alignItems: "center", gap: 10,
-    padding: 14, marginTop: 12, borderWidth: 1,
-    borderColor: C.border, borderRadius: 16, backgroundColor: "#F5F8F6",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    padding: 14,
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: C.border,
+    borderRadius: 16,
+    backgroundColor: "#F5F8F6",
   },
   noticeText: {
-    flex: 1, fontSize: 12, lineHeight: 20, color: C.muted,
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 20,
+    color: C.muted,
   },
   empty: {
-    alignItems: "center", padding: 24, marginTop: 18,
-    borderWidth: 1, borderColor: C.border, borderRadius: 20,
+    alignItems: "center",
+    padding: 24,
+    marginTop: 18,
+    borderWidth: 1,
+    borderColor: C.border,
+    borderRadius: 20,
     backgroundColor: C.white,
   },
   emptyTitle: {
-    marginTop: 14, fontSize: 16, lineHeight: 24,
-    fontWeight: "700", textAlign: "center", color: C.text,
+    marginTop: 14,
+    fontSize: 16,
+    lineHeight: 24,
+    fontWeight: "700",
+    textAlign: "center",
+    color: C.text,
   },
   progress: { alignItems: "center", paddingVertical: 12 },
   error: {
-    marginVertical: 12, fontSize: 13, lineHeight: 21, color: C.error,
+    marginVertical: 12,
+    fontSize: 13,
+    lineHeight: 21,
+    color: C.error,
   },
   successBox: {
-    padding: 14, marginVertical: 10,
-    borderRadius: 14, backgroundColor: C.mint,
+    padding: 14,
+    marginVertical: 10,
+    borderRadius: 14,
+    backgroundColor: C.mint,
   },
   successText: { fontSize: 13, lineHeight: 21, color: C.primary },
   hero: { alignItems: "center", gap: 14, paddingVertical: 24 },
   heroTitle: {
-    fontSize: 23, lineHeight: 32, fontWeight: "700",
-    textAlign: "center", color: C.primary,
+    fontSize: 23,
+    lineHeight: 32,
+    fontWeight: "700",
+    textAlign: "center",
+    color: C.primary,
   },
   largeIcon: {
-    width: 76, height: 76, borderRadius: 24,
-    alignItems: "center", justifyContent: "center", backgroundColor: C.mint,
+    width: 76,
+    height: 76,
+    borderRadius: 24,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: C.mint,
   },
   deleteButton: {
-    minHeight: 48, marginTop: 12,
-    alignItems: "center", justifyContent: "center",
+    minHeight: 48,
+    marginTop: 12,
+    alignItems: "center",
+    justifyContent: "center",
   },
   deleteText: {
-    fontSize: 13, lineHeight: 20, fontWeight: "600", color: C.error,
+    fontSize: 13,
+    lineHeight: 20,
+    fontWeight: "600",
+    color: C.error,
   },
   overlay: {
-    flex: 1, padding: 20, alignItems: "center",
-    justifyContent: "center", backgroundColor: "rgba(0,0,0,0.4)",
+    flex: 1,
+    padding: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(0,0,0,0.4)",
   },
   modalCard: {
-    width: "100%", maxWidth: 400, padding: 22,
-    borderRadius: 22, backgroundColor: C.white,
+    width: "100%",
+    maxWidth: 400,
+    padding: 22,
+    borderRadius: 22,
+    backgroundColor: C.white,
   },
   modalTitle: {
-    fontSize: 19, lineHeight: 28, fontWeight: "700", color: C.text,
+    fontSize: 19,
+    lineHeight: 28,
+    fontWeight: "700",
+    color: C.text,
   },
 });

@@ -60,10 +60,10 @@ const features: Feature[] = [
     action: "vote",
   },
   {
-    title: "모임 장소 관리",
-    description: "관심 장소를 공유하고 함께 갈 장소를 모아요.",
+    title: "모임 일정 확정",
+    description: "관심 장소를 공유하고 일정을 확정지어요.",
     icon: "storefront-outline",
-    status: "장소 공유",
+    status: "일정 확정",
     action: "places",
   },
 ];

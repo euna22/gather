@@ -1,11 +1,6 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useFocusEffect, useRouter } from "expo-router";
-import {
-  useCallback,
-  useRef,
-  useState,
-  type ComponentProps,
-} from "react";
+import { useCallback, useRef, useState, type ComponentProps } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -23,6 +18,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import {
   PLACE_CATEGORIES,
+  MEMO_MAX_LENGTH,
   createSavedPlaceApi,
   deleteSavedPlaceApi,
   emptyPlaceDraft,
@@ -34,6 +30,9 @@ import {
   type PlaceDraft,
   type SavedPlace,
 } from "@/api/saved-places";
+
+import RegionMapPicker from "@/components/region-map-picker";
+import type { MapSelection } from "@/utils/map-selection";
 
 type IconName = ComponentProps<typeof Ionicons>["name"];
 
@@ -65,9 +64,7 @@ const TITLES: Record<Screen["type"], string> = {
 };
 
 function messageOf(error: unknown) {
-  return error instanceof Error
-    ? error.message
-    : "요청을 처리하지 못했어요.";
+  return error instanceof Error ? error.message : "요청을 처리하지 못했어요.";
 }
 
 function categoryIcon(category: string): IconName {
@@ -111,12 +108,7 @@ function Button({
         pressed && s.pressed,
       ]}
     >
-      <Text
-        style={[
-          s.buttonText,
-          secondary && s.secondaryButtonText,
-        ]}
-      >
+      <Text style={[s.buttonText, secondary && s.secondaryButtonText]}>
         {title}
       </Text>
     </Pressable>
@@ -126,11 +118,7 @@ function Button({
 function Notice({ text }: { text: string }) {
   return (
     <View style={s.notice}>
-      <Ionicons
-        name="information-circle-outline"
-        size={21}
-        color={C.primary}
-      />
+      <Ionicons name="information-circle-outline" size={21} color={C.primary} />
       <Text style={s.noticeText}>{text}</Text>
     </View>
   );
@@ -188,8 +176,7 @@ export default function SavedPlacesScreen() {
   const session = useRef(0);
   const readController = useRef<AbortController | null>(null);
 
-  const selectedPlace =
-    "place" in screen ? screen.place : null;
+  const selectedPlace = "place" in screen ? screen.place : null;
 
   const loadList = useCallback(async () => {
     if (busyRef.current) return;
@@ -296,9 +283,7 @@ export default function SavedPlacesScreen() {
   function upsert(place: SavedPlace) {
     setPlaces((current) =>
       current.some((item) => item.id === place.id)
-        ? current.map((item) =>
-            item.id === place.id ? place : item,
-          )
+        ? current.map((item) => (item.id === place.id ? place : item))
         : [place, ...current],
     );
   }
@@ -318,10 +303,7 @@ export default function SavedPlacesScreen() {
     readController.current = controller;
 
     try {
-      const place = await getSavedPlaceApi(
-        id,
-        controller.signal,
-      );
+      const place = await getSavedPlaceApi(id, controller.signal);
 
       if (
         active.current &&
@@ -352,10 +334,7 @@ export default function SavedPlacesScreen() {
     }
   }
 
-  async function savePlace(
-    draft: PlaceDraft,
-    id?: string,
-  ) {
+  async function savePlace(draft: PlaceDraft, id?: string) {
     if (busyRef.current) return;
 
     busyRef.current = true;
@@ -368,10 +347,7 @@ export default function SavedPlacesScreen() {
         ? await updateSavedPlaceApi(id, draft)
         : await createSavedPlaceApi(draft);
 
-      if (
-        active.current &&
-        session.current === version
-      ) {
+      if (active.current && session.current === version) {
         upsert(place);
 
         setScreen({
@@ -405,22 +381,14 @@ export default function SavedPlacesScreen() {
     try {
       await deleteSavedPlaceApi(id);
 
-      if (
-        active.current &&
-        session.current === version
-      ) {
-        setPlaces((current) =>
-          current.filter((place) => place.id !== id),
-        );
+      if (active.current && session.current === version) {
+        setPlaces((current) => current.filter((place) => place.id !== id));
 
         setDeleteOpen(false);
         showList();
       }
     } catch (caught) {
-      if (
-        active.current &&
-        session.current === version
-      ) {
+      if (active.current && session.current === version) {
         setDeleteError(messageOf(caught));
       }
     } finally {
@@ -465,9 +433,7 @@ export default function SavedPlacesScreen() {
     <SafeAreaView style={s.container}>
       <KeyboardAvoidingView
         style={s.flex}
-        behavior={
-          Platform.OS === "ios" ? "padding" : undefined
-        }
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         <ScrollView
           contentContainerStyle={s.content}
@@ -479,44 +445,28 @@ export default function SavedPlacesScreen() {
               accessibilityLabel="뒤로 가기"
               disabled={busy}
               onPress={goBack}
-              style={[
-                s.iconButton,
-                busy && s.disabled,
-              ]}
+              style={[s.iconButton, busy && s.disabled]}
             >
-              <Ionicons
-                name="chevron-back"
-                size={24}
-                color={C.primary}
-              />
+              <Ionicons name="chevron-back" size={24} color={C.primary} />
             </Pressable>
 
-            <Text style={s.headerTitle}>
-              {TITLES[screen.type]}
-            </Text>
+            <Text style={s.headerTitle}>{TITLES[screen.type]}</Text>
 
             {screen.type === "list" ? (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="관심 장소 추가"
-                disabled={
-                  busy || loading || !!loadError
-                }
+                disabled={busy || loading || !!loadError}
                 onPress={() => {
                   setError("");
                   setScreen({ type: "create" });
                 }}
                 style={[
                   s.iconButton,
-                  (busy || loading || !!loadError) &&
-                    s.disabled,
+                  (busy || loading || !!loadError) && s.disabled,
                 ]}
               >
-                <Ionicons
-                  name="add"
-                  size={27}
-                  color={C.primary}
-                />
+                <Ionicons name="add" size={27} color={C.primary} />
               </Pressable>
             ) : (
               <View style={s.iconButton} />
@@ -524,10 +474,7 @@ export default function SavedPlacesScreen() {
           </View>
 
           {!!error && (
-            <Text
-              accessibilityRole="alert"
-              style={s.error}
-            >
+            <Text accessibilityRole="alert" style={s.error}>
               {error}
             </Text>
           )}
@@ -537,9 +484,7 @@ export default function SavedPlacesScreen() {
             <>
               <View style={s.between}>
                 <View>
-                  <Text style={s.eyebrow}>
-                    나만의 관심 장소 보관함
-                  </Text>
+                  <Text style={s.eyebrow}>나만의 관심 장소 보관함</Text>
 
                   <Text style={s.sectionTitle}>
                     {loading || loadError
@@ -553,10 +498,7 @@ export default function SavedPlacesScreen() {
                   accessibilityLabel="목록 새로고침"
                   disabled={busy || loading}
                   onPress={() => void loadList()}
-                  style={[
-                    s.iconButton,
-                    (busy || loading) && s.disabled,
-                  ]}
+                  style={[s.iconButton, (busy || loading) && s.disabled]}
                 >
                   <Ionicons
                     name="refresh-outline"
@@ -568,19 +510,14 @@ export default function SavedPlacesScreen() {
 
               {loading ? (
                 <View style={s.empty}>
-                  <ActivityIndicator
-                    color={C.primary}
-                  />
+                  <ActivityIndicator color={C.primary} />
                   <Text style={s.centerText}>
                     관심 장소를 불러오는 중이에요.
                   </Text>
                 </View>
               ) : loadError ? (
                 <View style={s.card}>
-                  <Text
-                    accessibilityRole="alert"
-                    style={s.error}
-                  >
+                  <Text accessibilityRole="alert" style={s.error}>
                     {loadError}
                   </Text>
 
@@ -602,11 +539,7 @@ export default function SavedPlacesScreen() {
                   />
 
                   <View style={s.searchBox}>
-                    <Ionicons
-                      name="search-outline"
-                      size={20}
-                      color={C.muted}
-                    />
+                    <Ionicons name="search-outline" size={20} color={C.muted} />
 
                     <TextInput
                       value={query}
@@ -645,20 +578,13 @@ export default function SavedPlacesScreen() {
                         accessibilityState={{
                           selected: category === item,
                         }}
-                        onPress={() =>
-                          setCategory(item)
-                        }
-                        style={[
-                          s.chip,
-                          category === item &&
-                            s.selectedChip,
-                        ]}
+                        onPress={() => setCategory(item)}
+                        style={[s.chip, category === item && s.selectedChip]}
                       >
                         <Text
                           style={[
                             s.chipText,
-                            category === item &&
-                              s.selectedChipText,
+                            category === item && s.selectedChipText,
                           ]}
                         >
                           {item}
@@ -668,14 +594,10 @@ export default function SavedPlacesScreen() {
                   </ScrollView>
 
                   {busy && (
-                    <ActivityIndicator
-                      color={C.primary}
-                      style={s.progress}
-                    />
+                    <ActivityIndicator color={C.primary} style={s.progress} />
                   )}
 
-                  {(!!word ||
-                    category !== "전체") && (
+                  {(!!word || category !== "전체") && (
                     <Text style={s.description}>
                       검색 결과 {filtered.length}개
                     </Text>
@@ -685,9 +607,7 @@ export default function SavedPlacesScreen() {
                     <View style={s.empty}>
                       <Ionicons
                         name={
-                          places.length
-                            ? "search-outline"
-                            : "bookmark-outline"
+                          places.length ? "search-outline" : "bookmark-outline"
                         }
                         size={34}
                         color={C.primary}
@@ -718,25 +638,16 @@ export default function SavedPlacesScreen() {
                     </View>
                   ) : (
                     filtered.map((place) => (
-                      <View
-                        key={place.id}
-                        style={s.card}
-                      >
+                      <View key={place.id} style={s.card}>
                         <Pressable
                           accessibilityRole="button"
                           disabled={busy}
                           accessibilityLabel={`${getPlaceTitle(place)} 상세 보기`}
-                          onPress={() =>
-                            void openDetail(place.id)
-                          }
+                          onPress={() => void openDetail(place.id)}
                         >
                           <View style={s.between}>
-                            <Badge
-                              category={place.category}
-                            />
-                            <Text style={s.hint}>
-                              상세 보기 ›
-                            </Text>
+                            <Badge category={place.category} />
+                            <Text style={s.hint}>상세 보기 ›</Text>
                           </View>
 
                           <Text style={s.cardTitle}>
@@ -744,9 +655,7 @@ export default function SavedPlacesScreen() {
                           </Text>
 
                           <Text style={s.description}>
-                            ⌖{" "}
-                            {place.region ||
-                              "지역 미입력"}
+                            ⌖ {place.region || "지역 미입력"}
                           </Text>
                         </Pressable>
 
@@ -754,9 +663,7 @@ export default function SavedPlacesScreen() {
                           <Pressable
                             accessibilityRole="link"
                             disabled={busy}
-                            onPress={() =>
-                              void openSource(place)
-                            }
+                            onPress={() => void openSource(place)}
                             style={s.linkRow}
                           >
                             <Ionicons
@@ -764,9 +671,7 @@ export default function SavedPlacesScreen() {
                               size={18}
                               color={C.primary}
                             />
-                            <Text style={s.linkText}>
-                              원문 링크 열기
-                            </Text>
+                            <Text style={s.linkText}>원문 링크 열기</Text>
                           </Pressable>
                         )}
                       </View>
@@ -794,16 +699,10 @@ export default function SavedPlacesScreen() {
             <>
               <View style={s.hero}>
                 <View style={s.successIcon}>
-                  <Ionicons
-                    name="checkmark"
-                    size={36}
-                    color={C.white}
-                  />
+                  <Ionicons name="checkmark" size={36} color={C.white} />
                 </View>
 
-                <Text style={s.heroTitle}>
-                  관심 장소로 저장했어요
-                </Text>
+                <Text style={s.heroTitle}>관심 장소로 저장했어요</Text>
 
                 <Text style={s.centerText}>
                   모임을 만들지 않아도 검색하고 관리할 수 있어요.
@@ -811,12 +710,8 @@ export default function SavedPlacesScreen() {
               </View>
 
               <View style={s.card}>
-                <Badge
-                  category={screen.place.category}
-                />
-                <Text style={s.cardTitle}>
-                  {getPlaceTitle(screen.place)}
-                </Text>
+                <Badge category={screen.place.category} />
+                <Text style={s.cardTitle}>{getPlaceTitle(screen.place)}</Text>
                 <Text style={s.description}>
                   {screen.place.region || "지역 미입력"}
                 </Text>
@@ -848,30 +743,21 @@ export default function SavedPlacesScreen() {
               <View style={s.hero}>
                 <View style={s.largeIcon}>
                   <Ionicons
-                    name={categoryIcon(
-                      screen.place.category,
-                    )}
+                    name={categoryIcon(screen.place.category)}
                     size={32}
                     color={C.primary}
                   />
                 </View>
 
-                <Badge
-                  category={screen.place.category}
-                />
+                <Badge category={screen.place.category} />
 
-                <Text style={s.heroTitle}>
-                  {getPlaceTitle(screen.place)}
-                </Text>
+                <Text style={s.heroTitle}>{getPlaceTitle(screen.place)}</Text>
               </View>
 
               <View style={s.card}>
                 <DetailRow
                   title="지역 및 위치"
-                  value={
-                    screen.place.region ||
-                    "아직 입력하지 않았어요."
-                  }
+                  value={screen.place.region || "아직 입력하지 않았어요."}
                   icon="map-outline"
                 />
 
@@ -883,7 +769,7 @@ export default function SavedPlacesScreen() {
 
                 <DetailRow
                   title="개인 메모"
-                  value="메모 기능은 준비 중이에요."
+                  value={screen.place.memo || "등록된 메모가 없어요."}
                   icon="chatbubble-outline"
                 />
               </View>
@@ -904,12 +790,8 @@ export default function SavedPlacesScreen() {
                     : "등록된 원문 링크가 없어요"
                 }
                 secondary
-                disabled={
-                  busy || !screen.place.sourceUrl
-                }
-                onPress={() =>
-                  void openSource(screen.place)
-                }
+                disabled={busy || !screen.place.sourceUrl}
+                onPress={() => void openSource(screen.place)}
               />
 
               <Button
@@ -933,9 +815,7 @@ export default function SavedPlacesScreen() {
                   setDeleteOpen(true);
                 }}
               >
-                <Text style={s.deleteText}>
-                  저장 항목 삭제
-                </Text>
+                <Text style={s.deleteText}>저장 항목 삭제</Text>
               </Pressable>
             </>
           )}
@@ -947,9 +827,7 @@ export default function SavedPlacesScreen() {
               initial={screen.place}
               editing
               busy={busy}
-              onSubmit={(draft) =>
-                savePlace(draft, screen.place.id)
-              }
+              onSubmit={(draft) => savePlace(draft, screen.place.id)}
               onCancel={() =>
                 setScreen({
                   type: "detail",
@@ -972,11 +850,7 @@ export default function SavedPlacesScreen() {
               onPress={() => router.replace("/home")}
               style={s.navItem}
             >
-              <Ionicons
-                name="home-outline"
-                size={23}
-                color={C.muted}
-              />
+              <Ionicons name="home-outline" size={23} color={C.muted} />
               <Text style={s.navText}>홈</Text>
             </Pressable>
 
@@ -987,14 +861,8 @@ export default function SavedPlacesScreen() {
               onPress={() => showList()}
               style={s.navItem}
             >
-              <Ionicons
-                name="storefront"
-                size={23}
-                color={C.primary}
-              />
-              <Text style={s.activeNavText}>
-                관심 장소
-              </Text>
+              <Ionicons name="storefront" size={23} color={C.primary} />
+              <Text style={s.activeNavText}>관심 장소</Text>
             </Pressable>
 
             <Pressable
@@ -1004,11 +872,7 @@ export default function SavedPlacesScreen() {
               onPress={() => router.push("/profile")}
               style={s.navItem}
             >
-              <Ionicons
-                name="person-outline"
-                size={23}
-                color={C.muted}
-              />
+              <Ionicons name="person-outline" size={23} color={C.muted} />
               <Text style={s.navText}>내 정보</Text>
             </Pressable>
           </View>
@@ -1024,25 +888,16 @@ export default function SavedPlacesScreen() {
       >
         <View style={s.overlay}>
           <View style={s.modalCard}>
-            <Text style={s.sectionTitle}>
-              관심 장소를 삭제할까요?
-            </Text>
+            <Text style={s.sectionTitle}>관심 장소를 삭제할까요?</Text>
 
             <Text style={s.description}>
-              {selectedPlace
-                ? getPlaceTitle(selectedPlace)
-                : "선택한 장소"}
+              {selectedPlace ? getPlaceTitle(selectedPlace) : "선택한 장소"}
             </Text>
 
-            <Text style={s.description}>
-              삭제한 항목은 되돌릴 수 없어요.
-            </Text>
+            <Text style={s.description}>삭제한 항목은 되돌릴 수 없어요.</Text>
 
             {!!deleteError && (
-              <Text
-                accessibilityRole="alert"
-                style={s.error}
-              >
+              <Text accessibilityRole="alert" style={s.error}>
                 {deleteError}
               </Text>
             )}
@@ -1084,22 +939,56 @@ function PlaceForm({
     name: initial.name,
     region: initial.region,
     category: initial.category,
+    memo: initial.memo ?? "",
+    latitude: initial.latitude ?? null,
+    longitude: initial.longitude ?? null,
   }));
 
   const [error, setError] = useState("");
   const submitting = useRef(false);
+  const hasLocation =
+    typeof draft.latitude === "number" && typeof draft.longitude === "number";
+
+  function selectLocation(selection: MapSelection) {
+    if (busy || submitting.current) return;
+    const name = selection.regionName.trim();
+    if (!name || name.length > 80) {
+      setError(
+        "선택한 장소 이름은 1~80자여야 해요. 다른 검색 결과를 선택해 주세요.",
+      );
+      return;
+    }
+    const region = selection.address.trim() || selection.regionName.trim();
+    if (!region || region.length > 120) {
+      setError(
+        "선택한 위치의 주소는 1~120자여야 해요. 다른 검색 결과를 선택해 주세요.",
+      );
+      return;
+    }
+    if (
+      !Number.isFinite(selection.latitude) ||
+      Math.abs(selection.latitude) > 90 ||
+      !Number.isFinite(selection.longitude) ||
+      Math.abs(selection.longitude) > 180
+    ) {
+      setError("지도에서 올바른 위치를 다시 선택해 주세요.");
+      return;
+    }
+    setDraft((current) => ({
+      ...current,
+      name,
+      region,
+      latitude: selection.latitude,
+      longitude: selection.longitude,
+    }));
+    setError("");
+  }
 
   const categories = [
-    ...new Set<string>([
-      ...PLACE_CATEGORIES,
-      initial.category,
-    ]),
+    ...new Set<string>([...PLACE_CATEGORIES, initial.category]),
   ];
 
-  function change(
-    field: keyof PlaceDraft,
-    value: string,
-  ) {
+  function change(field: keyof PlaceDraft, value: string) {
     setDraft((current) => ({
       ...current,
       [field]: value,
@@ -1124,6 +1013,7 @@ function PlaceForm({
           ? {
               ...emptyPlaceDraft(),
               sourceUrl: draft.sourceUrl,
+              memo: draft.memo ?? "",
             }
           : draft,
       );
@@ -1141,9 +1031,7 @@ function PlaceForm({
       <TextInput
         accessibilityLabel="원문 URL"
         value={draft.sourceUrl}
-        onChangeText={(value) =>
-          change("sourceUrl", value)
-        }
+        onChangeText={(value) => change("sourceUrl", value)}
         editable={!busy}
         placeholder="https:// 또는 공유 링크 붙여넣기"
         placeholderTextColor={C.muted}
@@ -1157,41 +1045,25 @@ function PlaceForm({
         URL만 저장하고 나머지 정보는 나중에 입력해도 돼요.
       </Text>
 
-      <Text style={s.formTitle}>
-        어떤 장소를 기억해 둘까요?
-      </Text>
+      <Text style={s.formTitle}>어떤 장소를 기억해 둘까요?</Text>
 
-      <Text style={s.fieldLabel}>장소 이름</Text>
+      <Text style={s.fieldLabel}>장소 검색 및 선택</Text>
 
-      <TextInput
-        accessibilityLabel="장소 이름"
-        value={draft.name}
-        onChangeText={(value) =>
-          change("name", value)
-        }
-        editable={!busy}
-        placeholder="예: 서울숲 베이커리 카페"
-        placeholderTextColor={C.muted}
-        maxLength={80}
-        style={s.input}
-      />
+      <RegionMapPicker onSelect={selectLocation} />
 
-      <Text style={s.fieldLabel}>
-        지역 또는 장소 위치
-      </Text>
-
-      <TextInput
-        accessibilityLabel="지역 또는 장소 위치"
-        value={draft.region}
-        onChangeText={(value) =>
-          change("region", value)
-        }
-        editable={!busy}
-        placeholder="예: 서울 성수동"
-        placeholderTextColor={C.muted}
-        maxLength={120}
-        style={s.input}
-      />
+      <View style={s.locationCard}>
+        <Text style={s.label}>
+          {draft.name || "선택한 장소가 아직 없어요."}
+        </Text>
+        {!!draft.region && <Text style={s.description}>{draft.region}</Text>}
+        <Text style={s.description}>
+          {hasLocation
+            ? "선택한 장소의 이름과 위치를 함께 저장해요. 다른 장소를 다시 선택하면 정보가 바뀌어요."
+            : draft.region
+              ? "기존에 입력한 정보예요. 위 지도에서 장소를 선택하면 이름과 위치가 함께 바뀌어요."
+              : "위 지도에서 장소 이름을 검색하고 결과를 선택하면 이름과 위치가 여기에 채워져요."}
+        </Text>
+      </View>
 
       <Text style={s.fieldLabel}>카테고리</Text>
 
@@ -1205,20 +1077,13 @@ function PlaceForm({
               selected: draft.category === item,
               disabled: busy,
             }}
-            onPress={() =>
-              change("category", item)
-            }
-            style={[
-              s.chip,
-              draft.category === item &&
-                s.selectedChip,
-            ]}
+            onPress={() => change("category", item)}
+            style={[s.chip, draft.category === item && s.selectedChip]}
           >
             <Text
               style={[
                 s.chipText,
-                draft.category === item &&
-                  s.selectedChipText,
+                draft.category === item && s.selectedChipText,
               ]}
             >
               {item}
@@ -1227,46 +1092,46 @@ function PlaceForm({
         ))}
       </View>
 
-      <Text style={s.fieldLabel}>
-        개인 메모 · 준비 중
-      </Text>
+      <Text style={s.fieldLabel}>개인 메모</Text>
 
       <TextInput
-        accessibilityLabel="개인 메모 준비 중"
-        editable={false}
-        value=""
-        placeholder="메모 저장 기능은 준비 중이에요."
+        accessibilityLabel="개인 메모"
+        editable={!busy}
+        value={draft.memo ?? ""}
+        onChangeText={(value) => change("memo", value)}
+        maxLength={MEMO_MAX_LENGTH}
+        placeholder="예: 주말에는 예약하기, 창가 자리 추천"
         placeholderTextColor={C.muted}
         multiline
-        style={[s.input, s.memoDisabled]}
+        style={[s.input, s.memoInput]}
       />
 
-      <Notice text="원문 URL, 장소 이름, 지역 중 하나 이상 입력하면 저장할 수 있어요. 카테고리를 선택하지 않으면 미분류로 저장돼요." />
+      <Text style={s.hint}>
+        {(draft.memo ?? "").length}/{MEMO_MAX_LENGTH}자 · 모임에 공유하면 메모도
+        함께 공유돼요.
+      </Text>
+
+      <Notice text="지도에서 장소를 선택하거나 원문 URL을 입력해 저장할 수 있어요. 카테고리를 선택하지 않으면 미분류로 저장돼요." />
 
       {!!error && (
-        <Text
-          accessibilityRole="alert"
-          style={s.error}
-        >
+        <Text accessibilityRole="alert" style={s.error}>
           {error}
         </Text>
       )}
 
       <Button
-        title={
-          busy
-            ? "저장 중..."
-            : editing
-              ? "변경 내용 저장"
-              : "저장하기"
-        }
+        title={busy ? "저장 중..." : editing ? "변경 내용 저장" : "저장하기"}
         disabled={busy}
         onPress={() => void submit()}
       />
 
-      {!editing && (
+      {!editing && !hasLocation && (
         <Button
-          title="URL만 먼저 저장하기"
+          title={
+            draft.memo?.trim()
+              ? "URL과 메모만 먼저 저장하기"
+              : "URL만 먼저 저장하기"
+          }
           secondary
           disabled={busy || !draft.sourceUrl.trim()}
           onPress={() => void submit(true)}
@@ -1624,9 +1489,16 @@ const s = StyleSheet.create({
     flexWrap: "wrap",
     gap: 7,
   },
-  memoDisabled: {
-    minHeight: 90,
-    backgroundColor: "#EBF0ED",
+  locationCard: {
+    marginTop: 12,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: C.border,
+    borderRadius: 14,
+    backgroundColor: C.white,
+  },
+  memoInput: {
+    minHeight: 120,
     textAlignVertical: "top",
   },
   bottomNav: {

@@ -517,7 +517,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.white,
   },
   createFeatureCard: {
-    borderColor: "#A8CFC0",
+    borderColor: COLORS.border,
   },
   featureTopRow: {
     flexDirection: "row",

@@ -634,7 +634,7 @@ const styles = StyleSheet.create({
   },
   content: {
     width: "100%",
-    maxWidth: 720,
+    maxWidth: 480,
     alignSelf: "center",
     padding: 18,
     paddingBottom: 48,
@@ -658,7 +658,7 @@ const styles = StyleSheet.create({
   },
   pageTitle: {
     color: COLORS.primary,
-    fontSize: 28,
+    fontSize: 23,
     fontWeight: "700",
   },
   description: {
@@ -691,7 +691,7 @@ const styles = StyleSheet.create({
   memberName: {
     flex: 1,
     color: COLORS.text,
-    fontSize: 23,
+    fontSize: 18,
     fontWeight: "700",
   },
   section: {

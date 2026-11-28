@@ -51,6 +51,8 @@ public class MeetingPlaces {
     @Column(precision = 10, scale = 7)
     private BigDecimal longitude;
 
+    private String memo;
+
     @Column(name = "created_at")
     private LocalDateTime createdAt;
 
@@ -77,6 +79,7 @@ public class MeetingPlaces {
         meetingPlace.category = place.getCategory();
         meetingPlace.latitude = place.getLatitude();
         meetingPlace.longitude = place.getLongitude();
+        meetingPlace.memo = place.getMemo();
 
         return meetingPlace;
     }
@@ -86,7 +89,7 @@ public class MeetingPlaces {
             Users user,
             InputType inputType,
             String url, String name, String regionName,
-            String category, BigDecimal latitude, BigDecimal longitude) {
+            String category, BigDecimal latitude, BigDecimal longitude, String memo) {
 
         MeetingPlaces meetingPlace = new MeetingPlaces();
         meetingPlace.meeting = meeting;
@@ -98,13 +101,14 @@ public class MeetingPlaces {
         meetingPlace.category = category;
         meetingPlace.latitude = latitude;
         meetingPlace.longitude = longitude;
+        meetingPlace.memo = memo;
 
         return meetingPlace;
     }
 
     public void updateMeetingPlace(
             InputType inputType, String url, String name, String regionName,
-            String category, BigDecimal latitude, BigDecimal longitude) {
+            String category, BigDecimal latitude, BigDecimal longitude, String memo) {
 
         if(inputType != null) {
             this.inputType = inputType;
@@ -126,6 +130,9 @@ public class MeetingPlaces {
         }
         if(longitude != null) {
             this.longitude = longitude;
+        }
+        if(memo != null) {
+            this.memo = memo;
         }
     }
 }

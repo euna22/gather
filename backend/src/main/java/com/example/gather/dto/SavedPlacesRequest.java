@@ -17,4 +17,5 @@ public class SavedPlacesRequest {
     private String category;
     private BigDecimal latitude;
     private BigDecimal longitude;
+    private String memo;
 }

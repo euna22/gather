@@ -12,6 +12,8 @@ public interface RegionVotesRepository extends JpaRepository<RegionVotes, Long> 
 
     List<RegionVotes> findAllByMeeting_Id(Long meetingId);
 
+    Optional<RegionVotes> findByMeeting_Id(Long meetingId);
+
     long countByMeeting_Id(Long meetingId);
 
     long countByMeeting_IdAndRegion_Id(Long meetingId, Long regionId);

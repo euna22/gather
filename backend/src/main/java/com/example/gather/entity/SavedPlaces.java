@@ -41,6 +41,8 @@ public class SavedPlaces {
     @Column(precision = 10, scale = 7)
     private BigDecimal longitude;
 
+    private String memo;
+
     @Column(name = "created_at")
     private LocalDateTime createdAt;
 
@@ -52,7 +54,7 @@ public class SavedPlaces {
     public void updatePlace(
             InputType inputType, String url, String name,
             String regionName, String category,
-            BigDecimal latitude, BigDecimal longitude) {
+            BigDecimal latitude, BigDecimal longitude, String memo) {
 
         if(inputType != null) {
             this.inputType = inputType;
@@ -74,6 +76,9 @@ public class SavedPlaces {
         }
         if(longitude != null) {
             this.longitude = longitude;
+        }
+        if(memo != null) {
+            this.memo = memo;
         }
     }
 }

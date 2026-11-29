@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  />
+  <title>Gather 지역 검색</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 12px;
+      color: #19221e;
+      background: #f0faf6;
+      font-family: sans-serif;
+    }
+    form { display: flex; gap: 8px; }
+    input {
+      flex: 1;
+      min-width: 0;
+      padding: 12px;
+      border: 1px solid #d5e8e0;
+      border-radius: 12px;
+      font-size: 16px;
+    }
+    button {
+      padding: 12px;
+      border: 0;
+      border-radius: 12px;
+      background: #124e46;
+      color: white;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    button:disabled { opacity: .5; cursor: default; }
+    #status {
+      min-height: 38px;
+      margin: 10px 0;
+      font-size: 13px;
+      line-height: 19px;
+      color: #68756f;
+    }
+    #map {
+      width: 100%;
+      height: 230px;
+      border-radius: 14px;
+      background: #d9ebe2;
+    }
+    #results {
+      max-height: 190px;
+      overflow-y: auto;
+      margin-top: 10px;
+    }
+    .result {
+      display: block;
+      width: 100%;
+      margin-bottom: 6px;
+      padding: 12px;
+      text-align: left;
+      color: #19221e;
+      background: white;
+      border: 1px solid #d5e8e0;
+    }
+    .result[aria-pressed="true"] {
+      background: #ddf5ed;
+      border-color: #124e46;
+    }
+    .address {
+      display: block;
+      margin-top: 5px;
+      font-size: 12px;
+      line-height: 18px;
+      font-weight: normal;
+      color: #68756f;
+    }
+    #confirm { width: 100%; margin-top: 10px; }
+  </style>
+</head>
+<body>
+  <form id="search-form">
+    <input
+      id="query"
+      aria-label="지역 또는 장소 검색"
+      placeholder="예: 강남역, 성수동, 서울숲"
+      maxlength="100"
+    />
+    <button id="search" type="submit" disabled>검색</button>
+  </form>
+
+  <p id="status" role="status">지도를 준비하고 있어요.</p>
+  <div id="map" aria-label="검색 결과 지도"></div>
+  <div id="results" aria-label="검색 결과 목록"></div>
+  <button id="confirm" type="button" disabled>
+    검색 결과를 선택해 주세요
+  </button>
+
+  <script>
+    const KAKAO_JS_KEY = "bcefb2ff3df72966819febaf140d77a0";
+
+    const queryInput = document.getElementById("query");
+    const searchButton = document.getElementById("search");
+    const statusElement = document.getElementById("status");
+    const resultElement = document.getElementById("results");
+    const confirmButton = document.getElementById("confirm");
+
+    let map;
+    let places;
+    let geocoder;
+    let selected = null;
+    let markers = [];
+    let searchVersion = 0;
+    let searchTimer;
+    let sdkReady = false;
+
+    function status(message, isError = false) {
+      statusElement.textContent = message;
+      statusElement.style.color = isError ? "#a43737" : "#68756f";
+    }
+
+    function clearSelection() {
+      selected = null;
+      confirmButton.disabled = true;
+      confirmButton.textContent = "검색 결과를 선택해 주세요";
+      markers.forEach((marker) => marker.setMap(null));
+      markers = [];
+      resultElement.replaceChildren();
+    }
+
+    function validPoint(item) {
+      return (
+        item.regionName &&
+        Number.isFinite(item.latitude) &&
+        Number.isFinite(item.longitude) &&
+        Math.abs(item.latitude) <= 90 &&
+        Math.abs(item.longitude) <= 180
+      );
+    }
+
+    function showResults(items, version) {
+      if (version !== searchVersion) return;
+
+      clearTimeout(searchTimer);
+      searchButton.disabled = false;
+
+      const unique = new Map();
+      items.filter(validPoint).forEach((item) => {
+        const key =
+          item.regionName + ":" + item.latitude + ":" + item.longitude;
+        if (!unique.has(key)) unique.set(key, item);
+      });
+
+      const results = [...unique.values()];
+      clearSelection();
+
+      if (!results.length) {
+        status("검색 결과가 없어요. 다른 지역명이나 장소명으로 검색해 주세요.");
+        return;
+      }
+
+      const bounds = new kakao.maps.LatLngBounds();
+      const buttons = [];
+
+      function select(item, index) {
+        selected = item;
+        buttons.forEach((button, i) => {
+          button.setAttribute("aria-pressed", String(i === index));
+        });
+        markers.forEach((marker, i) => {
+          marker.setZIndex(i === index ? 10 : 1);
+        });
+        map.panTo(
+          new kakao.maps.LatLng(item.latitude, item.longitude)
+        );
+        status(item.regionName + " · " + (item.address || "주소 정보 없음"));
+        confirmButton.disabled = false;
+        confirmButton.textContent = "이 위치 선택";
+      }
+
+      results.forEach((item, index) => {
+        const point = new kakao.maps.LatLng(
+          item.latitude,
+          item.longitude
+        );
+
+        bounds.extend(point);
+
+        const marker = new kakao.maps.Marker({
+          map,
+          position: point,
+          title: item.regionName,
+        });
+        markers.push(marker);
+
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "result";
+        button.setAttribute("aria-pressed", "false");
+
+        const name = document.createElement("span");
+        name.textContent = item.regionName;
+
+        const address = document.createElement("span");
+        address.className = "address";
+        address.textContent = item.address || "주소 정보 없음";
+
+        button.append(name, address);
+        button.addEventListener("click", () => select(item, index));
+        kakao.maps.event.addListener(
+          marker,
+          "click",
+          () => select(item, index)
+        );
+
+        buttons.push(button);
+        resultElement.appendChild(button);
+      });
+
+      if (results.length === 1) {
+        map.setCenter(
+          new kakao.maps.LatLng(
+            results[0].latitude,
+            results[0].longitude
+          )
+        );
+        map.setLevel(4);
+      } else {
+        map.setBounds(bounds);
+      }
+
+      status(
+        "검색 결과 " + results.length +
+        "개 · 목록이나 지도 마커를 선택해 주세요."
+      );
+    }
+
+    function failSearch(version) {
+      if (version !== searchVersion) return;
+      clearTimeout(searchTimer);
+      searchButton.disabled = false;
+      status("검색하지 못했어요. 키 설정과 네트워크를 확인해 주세요.", true);
+    }
+
+    document.getElementById("search-form")
+      .addEventListener("submit", (event) => {
+        event.preventDefault();
+        if (!sdkReady) return;
+
+        const query = queryInput.value.trim();
+        if (!query) {
+          status("지역명이나 장소명을 입력해 주세요.", true);
+          return;
+        }
+
+        const version = ++searchVersion;
+        clearTimeout(searchTimer);
+        clearSelection();
+        searchButton.disabled = true;
+        status("검색하고 있어요.");
+
+        searchTimer = setTimeout(() => {
+          if (version !== searchVersion) return;
+          ++searchVersion;
+          searchButton.disabled = false;
+          status("검색 시간이 초과됐어요. 다시 검색해 주세요.", true);
+        }, 15000);
+
+        // 키워드 검색 결과가 없으면 주소 검색으로 보완합니다.
+        places.keywordSearch(query, (data, resultStatus) => {
+          if (version !== searchVersion) return;
+
+          if (resultStatus === kakao.maps.services.Status.OK) {
+            showResults(
+              data.map((item) => ({
+                regionName: item.place_name,
+                address: item.road_address_name || item.address_name,
+                latitude: Number(item.y),
+                longitude: Number(item.x),
+              })),
+              version
+            );
+            return;
+          }
+
+          if (resultStatus !== kakao.maps.services.Status.ZERO_RESULT) {
+            failSearch(version);
+            return;
+          }
+
+          geocoder.addressSearch(query, (addresses, addressStatus) => {
+            if (version !== searchVersion) return;
+
+            if (addressStatus === kakao.maps.services.Status.OK) {
+              showResults(
+                addresses.map((item) => ({
+                  regionName: item.address_name,
+                  address: item.address_name,
+                  latitude: Number(item.y),
+                  longitude: Number(item.x),
+                })),
+                version
+              );
+            } else if (
+              addressStatus === kakao.maps.services.Status.ZERO_RESULT
+            ) {
+              showResults([], version);
+            } else {
+              failSearch(version);
+            }
+          });
+        }, { size: 15 });
+      });
+
+    queryInput.addEventListener("input", () => {
+      ++searchVersion;
+      clearTimeout(searchTimer);
+      clearSelection();
+      searchButton.disabled = !sdkReady;
+      if (sdkReady) status("검색 버튼을 눌러 주세요.");
+    });
+
+    confirmButton.addEventListener("click", () => {
+      if (!selected) return;
+
+      const message = JSON.stringify({
+        type: "gather-region-selected",
+        payload: selected,
+      });
+
+      if (window.ReactNativeWebView) {
+        window.ReactNativeWebView.postMessage(message);
+      } else if (window.parent !== window) {
+        // 웹에서는 같은 사이트의 부모 화면에만 전달합니다.
+        window.parent.postMessage(message, window.location.origin);
+      } else {
+        status("앱의 지역 추가 화면에서 지도를 열어 주세요.");
+      }
+    });
+
+    function initialize() {
+      try {
+        map = new kakao.maps.Map(document.getElementById("map"), {
+          center: new kakao.maps.LatLng(37.5665, 126.9780),
+          level: 7,
+        });
+        places = new kakao.maps.services.Places();
+        geocoder = new kakao.maps.services.Geocoder();
+        sdkReady = true;
+        searchButton.disabled = false;
+        status("지역이나 장소를 검색한 뒤 결과를 선택해 주세요.");
+      } catch {
+        status("지도를 초기화하지 못했어요. 카카오맵 설정을 확인해 주세요.", true);
+      }
+    }
+
+    if (!KAKAO_JS_KEY || KAKAO_JS_KEY.includes("여기에")) {
+      status("kakao-picker.html에 카카오 JavaScript 키를 입력해 주세요.", true);
+    } else {
+      const script = document.createElement("script");
+      const timer = setTimeout(() => {
+        if (!sdkReady) {
+          status("지도 로딩이 지연돼요. 키와 등록 도메인을 확인해 주세요.", true);
+        }
+      }, 15000);
+
+      script.src =
+        "https://dapi.kakao.com/v2/maps/sdk.js?autoload=false&libraries=services&appkey=" +
+        encodeURIComponent(KAKAO_JS_KEY);
+
+      script.onload = () => {
+        if (!window.kakao || !window.kakao.maps) {
+          clearTimeout(timer);
+          status("지도 SDK를 불러오지 못했어요. 키와 등록 도메인을 확인해 주세요.", true);
+          return;
+        }
+
+        window.kakao.maps.load(() => {
+          clearTimeout(timer);
+          initialize();
+        });
+      };
+
+      script.onerror = () => {
+        clearTimeout(timer);
+        status("지도 SDK 연결에 실패했어요. 네트워크와 키를 확인해 주세요.", true);
+      };
+
+      document.head.appendChild(script);
+    }
+  </script>
+</body>
+</html>

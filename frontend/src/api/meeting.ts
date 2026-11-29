@@ -1,6 +1,5 @@
-export const USE_MOCK_API = false;
 
-const BACKEND_URL = "http://localhost:8080";
+import { BACKEND_URL } from "@/config/api";
 
 export type Meeting = {
     id: string;

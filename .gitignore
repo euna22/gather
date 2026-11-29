@@ -84,3 +84,5 @@
 /backend/TestController.java
 
 /backend/src/main/resources/application.yml
+
+.env

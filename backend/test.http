@@ -48,7 +48,7 @@ Authorization: Bearer {accessToken}
 
 ### 모임 초대 코드 발급
 POST http://localhost:8080/api/meetings/11/invite
-Authorization: Bearer eyJhbGciOiJIUzM4NCJ9.eyJzdWIiOiIyIiwiaWF0IjoxNzk1NjUzMzMwLCJleHAiOjE3OTU3Mzk3MzB9.FQkBHL4tvnAqZtzkk22xzgpyR5VmM-w9Mp3pIOFadNKMBotzhCkvIW10lBwk19l7
+Authorization: Bearer eyJhbGciOiJIUzM4NCJ9.eyJzdWIiOiIyIiwiaWF0IjoxNzk1OTYzOTIxLCJleHAiOjE3OTYwNTAzMjF9.9ySfMkPwfva2RaYCekQAgzhIEeO2wXWf4tp0s-b1BViczKQiw2REclmL5tPxALtf
 Accept: application/json
 
 ######비회원 참여
@@ -56,8 +56,8 @@ POST http://localhost:8080/api/meetings/join
 Content-Type: application/json
 
 {
-  "inviteCode": "LQ7B7H2C",
-  "participantName": "익명1"
+  "inviteCode": "6878URZ8",
+  "participantName": "익명2"
 }
 
 ####로그인 회원 참여
@@ -80,89 +80,21 @@ Accept: application/json
 GET http://localhost:8080/api/meetings/my
 Authorization: Bearer eyJhbGciOiJIUzM4NCJ9.eyJzdWIiOiIyIiwiaWF0IjoxNzk1OTU2MjU4LCJleHAiOjE3OTYwNDI2NTh9.ZtDOMrkiINUMcd6qteA4sLiKHaIyta2aeftPJIRu1okOcTfP26SgSvSu6mSeQzUh
 
-### 날짜 후보 추가 1
-POST http://localhost:8080/api/meetings/11/date-candidates
-Authorization: Bearer token
+#### 토큰
+POST http://localhost:8080/api/meetings/join
 Content-Type: application/json
 
 {
-  "candidateDatetime": "2026-12-05T14:00:00"
+  "meetingId": 11,
+  "participantName": "익명1"
 }
 
 
-### 날짜 후보 추가 2
-POST http://localhost:8080/api/meetings/11/date-candidates
-Authorization: Bearer token
-Content-Type: application/json
-
-{
-  "candidateDatetime": "2026-12-06T18:00:00"
-}
+### 모임 나가기 - 비회원
+DELETE http://localhost:8080/api/meetings/11/leave
+X-Participant-Token: Z6HcGmIEZ2lJXiIKKHnBbuDYQvtvip244OhFpJk2pqc
 
 
-### 날짜 후보 목록 조회
-GET http://localhost:8080/api/meetings/11/date-candidates
-Authorization: Bearer eyJhbGciOiJIUzM4NCJ9.eyJzdWIiOiIyIiwiaWF0IjoxNzk1OTU2MjU4LCJleHAiOjE3OTYwNDI2NTh9.ZtDOMrkiINUMcd6qteA4sLiKHaIyta2aeftPJIRu1okOcTfP26SgSvSu6mSeQzUh
-
-
-### 날짜 후보 투표
-POST http://localhost:8080/api/meetings/11/date-candidates/2/votes
-Authorization: Bearer token
-
-
-### 투표 결과 조회
-GET http://localhost:8080/api/meetings/11/date-candidates
-Authorization: Bearer token
-
-
-### 날짜 후보 투표 취소
-DELETE http://localhost:8080/api/meetings/11/date-candidates/11/votes
-Authorization: Bearer token
-
-
-### 투표 취소 후 조회
-GET http://localhost:8080/api/meetings/11/date-candidates
-Authorization: Bearer token
-
-### 참여자 가능한 날짜 및 시간 등록
-PUT http://localhost:8080/api/meetings/11/availability
-Content-Type: application/json
-Authorization: Bearer eyJhbGciOiJIUzM4NCJ9.eyJzdWIiOiIyIiwiaWF0IjoxNzk1OTU2MjU4LCJleHAiOjE3OTYwNDI2NTh9.ZtDOMrkiINUMcd6qteA4sLiKHaIyta2aeftPJIRu1okOcTfP26SgSvSu6mSeQzUh
-
-{
-  "availabilities": [
-    {
-      "date": "2026-12-05",
-      "timeRanges": [
-        {
-          "startMinute": 600,
-          "endMinute": 720
-        },
-        {
-          "startMinute": 780,
-          "endMinute": 900
-        }
-      ]
-    },
-    {
-      "date": "2026-12-06",
-      "timeRanges": [
-        {
-          "startMinute": 900,
-          "endMinute": 1080
-        }
-      ]
-    }
-  ]
-}
-
-#####
-PUT http://localhost:8080/api/meetings/11/departure
-Content-Type: application/json
-Authorization: Bearer eyJhbGciOiJIUzM4NCJ9.eyJzdWIiOiIxIiwiaWF0IjoxNzk1NjU5NDYyLCJleHAiOjE3OTU3NDU4NjJ9.HvvETFjg-Xp4lGRa_r9CUWq-ve1zWZ355veNqJZ7Y7Vvy6uEm0bU78r_mQKC5h6k
-
-{
-"departureName": "서울역",
-"latitude": 37.5547,
-"longitude": 126.9707
-}
+### 모임 나가기 - 카카오 로그인 회원
+DELETE http://localhost:8080/api/meetings/11/leave
+Authorization: Bearer eyJhbGciOiJIUzM4NCJ9.eyJzdWIiOiIxIiwiaWF0IjoxNzk1OTYzNDUyLCJleHAiOjE3OTYwNDk4NTJ9.QmcH4xDxfI1UAuJkdVmuq7z4fcHfQQhDHiIptqB4CkhnFCXlhV9yXK6F9yGo1CgI

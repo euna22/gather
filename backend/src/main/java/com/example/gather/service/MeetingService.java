@@ -20,6 +20,7 @@ import com.example.gather.dto.AvailabilityRequest;
 import com.example.gather.dto.AvailabilityDateRequest;
 import com.example.gather.dto.AvailabilityTimeRangeRequest;
 import com.example.gather.entity.MeetingAvailability;
+import com.example.gather.repository.MeetingDateVoteRepository;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -32,6 +33,7 @@ public class MeetingService {
     private final RegionVotesRepository regionVotesRepository;
     private final CandidateRegionsRepository candidateRegionsRepository;
     private final MeetingAvailabilityRepository meetingAvailabilityRepository;
+    private final MeetingDateVoteRepository meetingDateVoteRepository;
 
     public MeetingService(
             UserRepository userRepository,
@@ -39,7 +41,8 @@ public class MeetingService {
             MeetingMembersRepository meetingMembersRepository,
             RegionVotesRepository regionVotesRepository,
             CandidateRegionsRepository candidateRegionsRepository,
-            MeetingAvailabilityRepository meetingAvailabilityRepository
+            MeetingAvailabilityRepository meetingAvailabilityRepository,
+            MeetingDateVoteRepository meetingDateVoteRepository
     ) {
         this.userRepository = userRepository;
         this.meetingsRepository = meetingsRepository;
@@ -47,6 +50,7 @@ public class MeetingService {
         this.regionVotesRepository = regionVotesRepository;
         this.candidateRegionsRepository = candidateRegionsRepository;
         this.meetingAvailabilityRepository = meetingAvailabilityRepository;
+        this.meetingDateVoteRepository = meetingDateVoteRepository;
     }
 
 
@@ -392,5 +396,34 @@ public class MeetingService {
         // 7. 새 일정 저장
         meetingAvailabilityRepository.saveAll(newAvailabilities);
 
+    }
+
+    //모임 나가기
+    @Transactional
+    public void leaveMeeting(Long meetingId, Long meetingMemberId) {
+
+        // 1. 해당 모임의 참여자인지 확인
+        MeetingMembers member = meetingMembersRepository
+                .findByIdAndMeeting_Id(meetingMemberId, meetingId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "모임 참여자를 찾을 수 없습니다."));
+
+        // 2. 모임장은 일반 나가기 불가
+        if (Boolean.TRUE.equals(member.getIsOwner())) {
+            throw new IllegalArgumentException(
+                    "모임장은 나갈 수 없습니다. 모임 삭제를 이용해 주세요."
+            );
+        }
+
+        // 3. 참여자의 가능 시간 삭제
+        meetingAvailabilityRepository
+                .deleteAllByMeetingMember_Id(member.getId());
+
+        // 4. 참여자의 날짜 투표 삭제
+        meetingDateVoteRepository
+                .deleteAllByMeetingMember_Id(member.getId());
+
+        // 5. 참여자 삭제
+        meetingMembersRepository.delete(member);
     }
 }

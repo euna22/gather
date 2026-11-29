@@ -32,4 +32,7 @@ public interface MeetingDateVoteRepository
             Long candidateId,
             Long meetingMemberId
     );
+
+    // 특정 참여자의 모든 날짜 투표 삭제
+    void deleteAllByMeetingMember_Id(Long meetingMemberId);
 }

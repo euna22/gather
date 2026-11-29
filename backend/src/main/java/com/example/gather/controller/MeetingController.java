@@ -424,6 +424,54 @@ public class MeetingController {
         }
     }
 
+    // 모임 나가기
+    @DeleteMapping("/{meetingId}/leave")
+    public ResponseEntity<?> leaveMeeting(
+            @PathVariable Long meetingId,
+            @AuthenticationPrincipal AuthPrincipal principal
+    ) {
+        // 1. 참여자 인증 확인
+        if (principal == null
+                || (!principal.isUser() && !principal.isGuest())) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body("참여자 인증이 필요합니다.");
+        }
+
+        try {
+            MeetingMembers member;
+
+            // 2. 로그인 참여자 확인
+            if (principal.isUser()) {
+                member = meetingMembersRepository
+                        .findByMeeting_IdAndUser_Id(meetingId, principal.id())
+                        .orElseThrow(() ->
+                                new IllegalArgumentException("해당 모임의 참여자가 아닙니다."));
+
+            } else {
+                // 3. 비회원 참여자 확인
+                if (!meetingId.equals(principal.meetingId())) {
+                    return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                            .body("해당 모임의 참여자가 아닙니다.");
+                }
+
+                member = meetingMembersRepository
+                        .findByIdAndMeeting_Id(principal.id(), meetingId)
+                        .orElseThrow(() ->
+                                new IllegalArgumentException("해당 모임의 참여자가 아닙니다."));
+            }
+
+            // 4. Service에서 모임 나가기 처리
+            meetingService.leaveMeeting(meetingId, member.getId());
+
+            return ResponseEntity.ok(Map.of(
+                    "message", "모임에서 나갔습니다."
+            ));
+
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
+    }
+
     // 모임 초대 코드 발급 및 재발급 (모임장 전용)
     @PostMapping("/{meetingId}/invite")
     public ResponseEntity<?> generateInviteCode(

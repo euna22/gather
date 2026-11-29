@@ -5,6 +5,7 @@ import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.Optional;
+import java.util.List;
 
 public interface MeetingMembersRepository extends JpaRepository<MeetingMembers, Long> {
 
@@ -28,6 +29,14 @@ public interface MeetingMembersRepository extends JpaRepository<MeetingMembers, 
     Optional<MeetingMembers> findByIdAndMeeting_Id(Long id, Long meetingId);
 
     boolean existsByMeeting_idAndUser_id(Long meetingId, Long userId);
+
+    // 특정 모임의 전체 참여자 조회
+    @EntityGraph(attributePaths = "user")
+    List<MeetingMembers> findAllByMeeting_Id(Long meetingId);
+
+    // 로그인 사용자가 모임장인 모임 목록 조회
+    @EntityGraph(attributePaths = "meeting")
+    List<MeetingMembers> findAllByUser_IdAndIsOwnerTrue(Long userId);
 
     // 모임 삭제 시 해당 모임의 참여자 삭제
     void deleteAllByMeeting_Id(Long meetingId);

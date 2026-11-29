@@ -21,6 +21,9 @@ public class Meetings {
     @Column(name = "title", nullable = false)
     private String title;
 
+    @Column(name = "invite_code", unique = true, length = 8)
+    private String inviteCode;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "created_by", nullable = false)
     private Users createdBy;
@@ -46,6 +49,11 @@ public class Meetings {
     // 일정 제목 수정
     public void updateTitle(String title) {
         this.title = title;
+    }
+
+    // 초대 코드 변경 및 재발급
+    public void updateInviteCode(String inviteCode) {
+        this.inviteCode = inviteCode;
     }
 
     public void startVoting() {

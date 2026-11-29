@@ -14,6 +14,14 @@ import com.example.gather.dto.PreferenceRequest;
 import com.example.gather.dto.MeetingUpdateRequest;
 import com.example.gather.repository.RegionVotesRepository;
 import com.example.gather.repository.CandidateRegionsRepository;
+import com.example.gather.util.InviteCodeUtil;
+import com.example.gather.repository.MeetingAvailabilityRepository;
+import com.example.gather.dto.AvailabilityRequest;
+import com.example.gather.dto.AvailabilityDateRequest;
+import com.example.gather.dto.AvailabilityTimeRangeRequest;
+import com.example.gather.entity.MeetingAvailability;
+import java.util.ArrayList;
+import java.util.List;
 
 @Service
 public class MeetingService {
@@ -23,20 +31,24 @@ public class MeetingService {
     private final MeetingMembersRepository meetingMembersRepository;
     private final RegionVotesRepository regionVotesRepository;
     private final CandidateRegionsRepository candidateRegionsRepository;
+    private final MeetingAvailabilityRepository meetingAvailabilityRepository;
 
     public MeetingService(
             UserRepository userRepository,
             MeetingsRepository meetingsRepository,
             MeetingMembersRepository meetingMembersRepository,
             RegionVotesRepository regionVotesRepository,
-            CandidateRegionsRepository candidateRegionsRepository
+            CandidateRegionsRepository candidateRegionsRepository,
+            MeetingAvailabilityRepository meetingAvailabilityRepository
     ) {
         this.userRepository = userRepository;
         this.meetingsRepository = meetingsRepository;
         this.meetingMembersRepository = meetingMembersRepository;
         this.regionVotesRepository = regionVotesRepository;
         this.candidateRegionsRepository = candidateRegionsRepository;
+        this.meetingAvailabilityRepository = meetingAvailabilityRepository;
     }
+
 
     @Transactional
     public Meetings createMeeting(Long userId, MeetingCreateRequest request) {
@@ -266,5 +278,119 @@ public class MeetingService {
                 request.getTransferWeight(),
                 request.getCostWeight()
         );
+    }
+
+    // 모임 초대 코드 발급 및 재발급 (모임장 전용)
+    @Transactional
+    public String generateInviteCode(Long meetingId, Long userId) {
+
+        // 1. 모임 존재 여부 확인
+        Meetings meeting = meetingsRepository.findById(meetingId)
+                .orElseThrow(() ->
+                        new IllegalArgumentException("존재하지 않는 일정입니다."));
+
+        // 2. 요청자가 모임장인지 확인
+        MeetingMembers member = meetingMembersRepository
+                .findByMeeting_IdAndUser_Id(meetingId, userId)
+                .orElseThrow(() ->
+                        new IllegalArgumentException("해당 모임의 참여자가 아닙니다."));
+
+        if (!Boolean.TRUE.equals(member.getIsOwner())) {
+            throw new IllegalArgumentException("모임장만 초대 코드를 발급할 수 있습니다.");
+        }
+
+        // 3. 중복되지 않는 초대 코드 생성
+        String inviteCode;
+
+        do {
+            inviteCode = InviteCodeUtil.generateCode();
+        } while (meetingsRepository.existsByInviteCode(inviteCode));
+
+        // 4. 초대 코드 저장 (기존 코드가 있으면 재발급)
+        meeting.updateInviteCode(inviteCode);
+
+        return inviteCode;
+    }
+
+    @Transactional
+    public void saveAvailability(
+            Long meetingId,
+            Long userId,
+            Long guestMemberId,
+            AvailabilityRequest request
+    ) {
+        // 1. 참여자 확인
+        MeetingMembers member;
+
+        if (userId != null) {
+            member = meetingMembersRepository
+                    .findByMeeting_IdAndUser_Id(meetingId, userId)
+                    .orElseThrow(() -> new IllegalArgumentException(
+                            "모임 참여자를 찾을 수 없습니다."));
+        } else {
+            member = meetingMembersRepository
+                    .findByIdAndMeeting_Id(guestMemberId, meetingId)
+                    .orElseThrow(() -> new IllegalArgumentException(
+                            "모임 참여자를 찾을 수 없습니다."));
+        }
+
+        // 2. 요청 데이터 확인
+        if (request == null || request.getAvailabilities() == null) {
+            throw new IllegalArgumentException("가능한 일정을 입력해 주세요.");
+        }
+
+        // 3. 기존 일정 삭제 (다시 제출하면 덮어쓰기)
+        meetingAvailabilityRepository
+                .deleteAllByMeetingMember_Id(member.getId());
+
+        // 4. 새 일정 목록 생성
+        List<MeetingAvailability> newAvailabilities = new ArrayList<>();
+
+        for (AvailabilityDateRequest dateRequest
+                : request.getAvailabilities()) {
+
+            if (dateRequest.getDate() == null) {
+                throw new IllegalArgumentException("날짜를 입력해 주세요.");
+            }
+
+            if (dateRequest.getTimeRanges() == null
+                    || dateRequest.getTimeRanges().isEmpty()) {
+                throw new IllegalArgumentException(
+                        "날짜별 가능한 시간대를 입력해 주세요.");
+            }
+
+            for (AvailabilityTimeRangeRequest timeRange
+                    : dateRequest.getTimeRanges()) {
+
+                Integer startMinute = timeRange.getStartMinute();
+                Integer endMinute = timeRange.getEndMinute();
+
+                // 5. 시간 범위 검증
+                if (startMinute == null || endMinute == null
+                        || startMinute < 0
+                        || startMinute >= 1440
+                        || endMinute <= 0
+                        || endMinute > 1440
+                        || startMinute >= endMinute) {
+                    throw new IllegalArgumentException(
+                            "올바른 시간 범위를 입력해 주세요.");
+                }
+
+                // 6. Entity 생성
+                MeetingAvailability availability =
+                        MeetingAvailability.builder()
+                                .meetingMember(member)
+                                .date(dateRequest.getDate())
+                                .startMinute(startMinute)
+                                .endMinute(endMinute)
+                                .build();
+
+                newAvailabilities.add(availability);
+            }
+        }
+
+        // 7. 새 일정 저장
+        meetingAvailabilityRepository.saveAll(newAvailabilities);
+
     }
 }

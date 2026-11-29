@@ -160,16 +160,31 @@ export async function createMeetingApi(
 
 // 제공된 최신 GET /api/meetings는 전체 모임을 반환합니다.
 // 이를 로그인한 사용자의 모임 목록으로 표시하지 않습니다.
+
+// GET /api/meetings/my
+// 로그인한 사용자가 만든 모임 목록 조회
 export async function getMyMeetingsApi(
-  signal?: AbortSignal,
+    signal?: AbortSignal,
 ): Promise<Meeting[]> {
-  if (signal?.aborted) {
-    throw new Error("요청이 취소되었습니다.");
+  const response = await fetch(
+      `${BACKEND_URL}/api/meetings/my`,
+      {
+        method: "GET",
+        credentials: "include",
+        headers: {
+          Accept: "application/json",
+        },
+        signal,
+      },
+  );
+
+  const data = await readResponse(response);
+
+  if (!Array.isArray(data)) {
+    throw new Error("모임 목록 응답 형식을 확인해 주세요.");
   }
 
-  throw new Error(
-    "내 모임 목록은 아직 연결되지 않았어요. 모임 생성과 상세 조회는 사용할 수 있어요.",
-  );
+  return data.map(parseMeeting);
 }
 
 // GET /api/meetings/{meetingId}

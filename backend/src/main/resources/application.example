@@ -54,6 +54,7 @@ gather:
     max: 6
     initial-radius: 3000
 
+
 gemini:
-  api-key:
-  model:
+  api-key: YOUR_GEMINI_API_KEY
+  model: gemini-3.5-flash-lite

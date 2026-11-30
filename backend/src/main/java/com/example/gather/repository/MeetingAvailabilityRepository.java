@@ -4,6 +4,7 @@ import com.example.gather.entity.MeetingAvailability;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 
 public interface MeetingAvailabilityRepository
@@ -32,4 +33,6 @@ public interface MeetingAvailabilityRepository
 
     // 참여자의 전체 가능 시간 삭제
     void deleteAllByMeetingMember_Id(Long meetingMemberId);
+
+    List<MeetingAvailability> findAllByMeetingMember_IdInOrderByDateAscStartMinuteAsc(Collection<Long> memberIds);
 }

@@ -1,7 +1,9 @@
+
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  ActivityIndicator,
   Modal,
   Pressable,
   ScrollView,
@@ -12,18 +14,15 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import {
-  confirmSchedule,
-  resetSchedule,
-  saveDay,
-  useSchedule,
-} from "@/stores/availability-store";
-import {
-  candidateKey,
-  candidates,
-  clock,
-  dateKey,
-  type Candidate,
-} from "@/utils/availability";
+  confirmScheduleApi,
+  getAvailabilityApi,
+  getConfirmedScheduleApi,
+  updateAvailabilityApi,
+  convertToAvailabilityRequest,
+  type ConfirmedSchedule,
+  type ScheduleParticipant,
+  type TimeRange,
+} from "@/api/meeting-availability";
 
 const COLORS = {
   background: "#F0FAF6",
@@ -39,14 +38,11 @@ const COLORS = {
 
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
 
-const TABS = [
-  ["input", "내 가능 날짜"],
-  ["result", "시간대 후보"],
-] as const;
-
-type TimeRange = {
+type Candidate = {
+  date: string;
   start: number;
   end: number;
+  memberIds: number[];
 };
 
 type TimeEditor = {
@@ -54,31 +50,48 @@ type TimeEditor = {
   index: number | null;
   start: number;
   end: number;
-
-  // 하루 종일에서 세부 시간으로 바꿀 때 기존 구간을 교체합니다.
   replaceAll: boolean;
 };
 
-type ActionButtonProps = {
-  title: string;
-  onPress: () => void;
-  disabled?: boolean;
-  secondary?: boolean;
+type AvailabilityData = {
+  participants: ScheduleParticipant[];
+
+  myAvailabilities?: {
+    date: string;
+    timeRanges: {
+      startMinute: number;
+      endMinute: number;
+    }[];
+  }[];
+
+  currentUserIsOwner?: boolean;
 };
+
+function dateKey(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
+}
+
+function clock(minute: number): string {
+  if (minute === 1440) return "24:00";
+
+  const hour = Math.floor(minute / 60);
+  const min = minute % 60;
+
+  return `${String(hour).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
+}
 
 function formatDate(date: string): string {
   const [year, month, day] = date.split("-").map(Number);
-  const weekday = WEEKDAYS[new Date(year, month - 1, day).getDay()];
+
+  const weekday = WEEKDAYS[
+    new Date(year, month - 1, day).getDay()
+  ];
 
   return `${month}월 ${day}일 (${weekday})`;
-}
-
-function isAllDay(ranges: TimeRange[]): boolean {
-  return (
-    ranges.length === 1 &&
-    ranges[0].start === 0 &&
-    ranges[0].end === 1440
-  );
 }
 
 function formatTimeRange(range: TimeRange): string {
@@ -89,9 +102,132 @@ function formatTimeRange(range: TimeRange): string {
   return `${clock(range.start)} ~ ${clock(range.end)}`;
 }
 
-function errorMessage(error: unknown, fallback: string): string {
+function isAllDay(ranges: TimeRange[]): boolean {
+  return (
+    ranges.length === 1 &&
+    ranges[0].start === 0 &&
+    ranges[0].end === 1440
+  );
+}
+
+function errorMessage(
+  error: unknown,
+  fallback: string,
+): string {
   return error instanceof Error ? error.message : fallback;
 }
+
+function convertMyAvailabilities(
+  availabilities: AvailabilityData["myAvailabilities"],
+): Record<string, TimeRange[]> {
+  const result: Record<string, TimeRange[]> = {};
+
+  if (!availabilities) return result;
+
+  for (const availability of availabilities) {
+    result[availability.date] = (
+      availability.timeRanges ?? []
+    ).map((range) => ({
+      start: range.startMinute,
+      end: range.endMinute,
+    }));
+  }
+
+  return result;
+}
+
+function makeCandidates(
+  participants: ScheduleParticipant[],
+): Candidate[] {
+  const allDates = new Set<string>();
+
+  participants.forEach((participant) => {
+    participant.availabilities?.forEach((availability) => {
+      allDates.add(availability.date);
+    });
+  });
+
+  const today = dateKey(new Date());
+  const result: Candidate[] = [];
+
+  for (const date of [...allDates].sort()) {
+    if (date < today) continue;
+
+    let current: Candidate | null = null;
+
+    for (let minute = 0; minute < 1440; minute += 30) {
+      const availableIds = participants
+        .filter((participant) => {
+          const ranges =
+            participant.availabilities?.find(
+              (availability) => availability.date === date,
+            )?.timeRanges ?? [];
+
+          return ranges.some(
+            (range) =>
+              range.startMinute <= minute &&
+              range.endMinute >= minute + 30,
+          );
+        })
+        .map((participant) => participant.memberId)
+        .sort((a, b) => a - b);
+
+      if (availableIds.length === 0) {
+        if (current) {
+          result.push(current);
+          current = null;
+        }
+
+        continue;
+      }
+
+      const sameMembers =
+        current !== null &&
+        current.memberIds.length === availableIds.length &&
+        current.memberIds.every(
+          (id, index) => id === availableIds[index],
+        );
+
+      if (sameMembers && current!.end === minute) {
+        current!.end += 30;
+      } else {
+        if (current) result.push(current);
+
+        current = {
+          date,
+          start: minute,
+          end: minute + 30,
+          memberIds: availableIds,
+        };
+      }
+    }
+
+    if (current) result.push(current);
+  }
+
+  return result.sort((a, b) => {
+    if (a.memberIds.length !== b.memberIds.length) {
+      return b.memberIds.length - a.memberIds.length;
+    }
+
+    if (a.date !== b.date) {
+      return a.date.localeCompare(b.date);
+    }
+
+    return a.start - b.start;
+  });
+}
+
+function candidateKey(candidate: Candidate): string {
+  return `${candidate.date}-${candidate.start}-${candidate.end}`;
+}
+
+type ActionButtonProps = {
+  title: string;
+  onPress: () => void;
+  disabled?: boolean;
+  secondary?: boolean;
+};
 
 function ActionButton({
   title,
@@ -136,8 +272,9 @@ export default function MeetingTimeScreen() {
     : params.meetingId;
 
   const title =
-    (Array.isArray(params.title) ? params.title[0] : params.title) ||
-    "약속";
+    (Array.isArray(params.title)
+      ? params.title[0]
+      : params.title) || "약속";
 
   if (!meetingId) {
     return (
@@ -171,53 +308,53 @@ function TimeContent({
   title: string;
 }) {
   const router = useRouter();
-  const schedule = useSchedule(meetingId);
-
-  const [actorId, setActorId] = useState("p1");
+  const [participants, setParticipants] = useState<ScheduleParticipant[]>([]);
+  const [myDays, setMyDays] = useState<Record<string, TimeRange[]>>({});
+  const [currentUserIsOwner, setCurrentUserIsOwner] = useState(false);
+  const [confirmed, setConfirmed] = useState<ConfirmedSchedule | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [tab, setTab] = useState<"input" | "result">("input");
-
   const [month, setMonth] = useState(() => {
     const today = new Date();
-    return new Date(today.getFullYear(), today.getMonth(), 1);
+
+    return new Date(
+      today.getFullYear(),
+      today.getMonth(),
+      1,
+    );
   });
 
-  // 처음 열었을 때는 오늘 날짜의 내용만 보여줍니다.
-  // 실제 등록은 사용자가 날짜 또는 등록 버튼을 눌렀을 때 합니다.
-  const [activeDate, setActiveDate] = useState(() =>
-    dateKey(new Date()),
-  );
-
+  const [activeDate, setActiveDate] = useState(() => dateKey(new Date()));
   const [editor, setEditor] = useState<TimeEditor | null>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [confirmation, setConfirmation] = useState<Candidate | null>(
-    null,
-  );
-
-  const [resetOpen, setResetOpen] = useState(false);
+  const [confirmation, setConfirmation] = useState<Candidate | null>(null);
   const [onlyAll, setOnlyAll] = useState(false);
   const [saveMessage, setSaveMessage] = useState("");
   const [error, setError] = useState("");
-
   const today = dateKey(new Date());
-  const myDays = schedule.answers[actorId] ?? {};
   const ranges = myDays[activeDate] ?? [];
-
   const allDay = isAllDay(ranges);
   const registered = ranges.length > 0;
-  const locked = schedule.confirmed !== null;
-  const isOwner = actorId === schedule.ownerId;
-  const canEditDate = !locked && activeDate >= today;
+  const locked = confirmed !== null;
+  const isOwner = currentUserIsOwner;
 
-  const rankedCandidates = candidates(schedule).filter(
-    (candidate) => candidate.date >= today,
+  const canEditDate =
+    !locked &&
+    !saving &&
+    activeDate >= today;
+
+  const allCandidates = useMemo(
+    () => makeCandidates(participants),
+    [participants],
   );
 
   const visibleCandidates = onlyAll
-    ? rankedCandidates.filter(
+    ? allCandidates.filter(
         (candidate) =>
-          candidate.memberIds.length === schedule.members.length,
+          candidate.memberIds.length === participants.length,
       )
-    : rankedCandidates;
+    : allCandidates;
 
   const chosenCandidate = visibleCandidates.find(
     (candidate) => candidateKey(candidate) === selectedKey,
@@ -234,16 +371,60 @@ function TimeContent({
   const calendarCellCount =
     Math.ceil((firstWeekday + daysInMonth) / 7) * 7;
 
-  function hasAnswer(memberId: string): boolean {
-    return Object.entries(schedule.answers[memberId] ?? {}).some(
-      ([date, timeRanges]) =>
-        date >= today && timeRanges.length > 0,
-    );
-  }
-
-  const answeredCount = schedule.members.filter((member) =>
-    hasAnswer(member.id),
+  const answeredCount = participants.filter(
+    (participant) =>
+      participant.availabilities?.some(
+        (availability) =>
+          availability.date >= today &&
+          availability.timeRanges.length > 0,
+      ),
   ).length;
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setError("");
+
+    try {
+      const [availabilityResponse, confirmedData] =
+        await Promise.all([
+          getAvailabilityApi(meetingId),
+          getConfirmedScheduleApi(meetingId),
+        ]);
+
+      const availabilityData =
+        availabilityResponse as unknown as AvailabilityData;
+
+      setParticipants(
+        availabilityData.participants ?? [],
+      );
+
+      setMyDays(
+        convertMyAvailabilities(
+          availabilityData.myAvailabilities,
+        ),
+      );
+
+      setCurrentUserIsOwner(
+        availabilityData.currentUserIsOwner ?? false,
+      );
+
+      setConfirmed(confirmedData);
+      setSelectedKey(null);
+    } catch (caught: unknown) {
+      setError(
+        errorMessage(
+          caught,
+          "일정 정보를 불러오지 못했어요.",
+        ),
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [meetingId]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
 
   function goBack() {
     if (router.canGoBack()) {
@@ -256,65 +437,104 @@ function TimeContent({
     }
   }
 
-  // 해당 날짜의 시간 전체를 저장합니다.
-  function saveRanges(
-    date: string,
-    nextRanges: TimeRange[],
+  async function saveMyDays(
+    updatedDays: Record<string, TimeRange[]>,
     message: string,
-  ): boolean {
+  ): Promise<boolean> {
     if (locked) {
       setError("확정된 일정은 수정할 수 없어요.");
       return false;
     }
 
-    if (date < dateKey(new Date())) {
-      setError("지난 날짜에는 시간을 등록하거나 변경할 수 없어요.");
-      return false;
-    }
+    setSaving(true);
+    setError("");
+    setSaveMessage("");
 
     try {
-      saveDay(meetingId, actorId, date, nextRanges);
-      setSelectedKey(null);
+      const request =
+        convertToAvailabilityRequest(updatedDays);
+
+      await updateAvailabilityApi(meetingId, request);
+
+      setMyDays(updatedDays);
       setSaveMessage(message);
-      setError("");
+      setSelectedKey(null);
+
+      const availabilityResponse =
+        await getAvailabilityApi(meetingId);
+
+      const availabilityData =
+        availabilityResponse as unknown as AvailabilityData;
+
+      setParticipants(
+        availabilityData.participants ?? [],
+      );
+
+      if (availabilityData.myAvailabilities) {
+        setMyDays(
+          convertMyAvailabilities(
+            availabilityData.myAvailabilities,
+          ),
+        );
+      }
+
+      if (
+        availabilityData.currentUserIsOwner !== undefined
+      ) {
+        setCurrentUserIsOwner(
+          availabilityData.currentUserIsOwner,
+        );
+      }
+
       return true;
     } catch (caught: unknown) {
-      setSaveMessage("");
-      setError(errorMessage(caught, "변경 내용을 저장하지 못했어요."));
+      setError(
+        errorMessage(
+          caught,
+          "가능한 시간을 저장하지 못했어요.",
+        ),
+      );
+
       return false;
+    } finally {
+      setSaving(false);
     }
   }
 
-  // 처음 누르는 날짜는 하루 종일 가능으로 자동 등록합니다.
-  // 이미 등록된 날짜는 기존 시간을 그대로 보여줍니다.
-  function selectDate(date: string) {
+  async function selectDate(date: string) {
     setActiveDate(date);
     setSaveMessage("");
     setError("");
 
-    if (locked || date < dateKey(new Date())) return;
+    if (locked || date < today) return;
+
     if ((myDays[date] ?? []).length > 0) return;
 
-    saveRanges(
-      date,
-      [{ start: 0, end: 1440 }],
+    await saveMyDays(
+      {
+        ...myDays,
+        [date]: [{ start: 0, end: 1440 }],
+      },
       `${formatDate(date)} · 하루 종일 가능으로 등록했어요.`,
     );
   }
 
-  // 기존 세부 시간도 하루 종일로 교체합니다.
-  function setWholeDay() {
-    saveRanges(
-      activeDate,
-      [{ start: 0, end: 1440 }],
+  async function setWholeDay() {
+    await saveMyDays(
+      {
+        ...myDays,
+        [activeDate]: [{ start: 0, end: 1440 }],
+      },
       "하루 종일 가능으로 변경했어요.",
     );
   }
 
-  function removeDate() {
-    saveRanges(
-      activeDate,
-      [],
+  async function removeDate() {
+    const updatedDays = { ...myDays };
+    delete updatedDays[activeDate];
+
+    await saveMyDays(
+      updatedDays,
       "이 날짜의 등록을 취소했어요.",
     );
   }
@@ -329,7 +549,6 @@ function TimeContent({
       index: null,
       start: 12 * 60,
       end: 18 * 60,
-      // 하루 종일에 세부 시간을 더하면 합쳐져 버리므로 교체합니다.
       replaceAll: allDay,
     });
   }
@@ -341,6 +560,7 @@ function TimeContent({
     if (!range) return;
 
     setError("");
+
     setEditor({
       date: activeDate,
       index,
@@ -351,20 +571,21 @@ function TimeContent({
   }
 
   function closeEditor() {
-    // 취소하면 기존 하루 종일 또는 세부 시간은 유지됩니다.
     setEditor(null);
     setError("");
   }
 
-  function applyTime() {
-    if (!editor || locked) return;
+  async function applyTime() {
+    if (!editor || locked || saving) return;
 
     if (editor.start >= editor.end) {
-      setError("종료 시간을 시작 시간보다 늦게 선택해 주세요.");
+      setError(
+        "종료 시간을 시작 시간보다 늦게 선택해 주세요.",
+      );
       return;
     }
 
-    const timeRange: TimeRange = {
+    const newRange: TimeRange = {
       start: editor.start,
       end: editor.end,
     };
@@ -372,67 +593,120 @@ function TimeContent({
     let nextRanges: TimeRange[];
 
     if (editor.replaceAll) {
-      nextRanges = [timeRange];
+      nextRanges = [newRange];
     } else {
       nextRanges = [...(myDays[editor.date] ?? [])];
 
       if (editor.index === null) {
-        nextRanges.push(timeRange);
+        nextRanges.push(newRange);
       } else {
-        nextRanges[editor.index] = timeRange;
+        nextRanges[editor.index] = newRange;
       }
     }
 
-    const success = saveRanges(
-      editor.date,
-      nextRanges,
+    const updatedDays = {
+      ...myDays,
+      [editor.date]: nextRanges,
+    };
+
+    const success = await saveMyDays(
+      updatedDays,
       "가능한 시간을 저장했어요.",
     );
 
-    if (success) setEditor(null);
+    if (success) {
+      setEditor(null);
+    }
   }
 
-  function removeTime(index: number) {
+  async function removeTime(index: number) {
     const nextRanges = ranges.filter(
       (_, rangeIndex) => rangeIndex !== index,
     );
 
-    saveRanges(
-      activeDate,
-      nextRanges,
+    const updatedDays = { ...myDays };
+
+    if (nextRanges.length === 0) {
+      delete updatedDays[activeDate];
+    } else {
+      updatedDays[activeDate] = nextRanges;
+    }
+
+    await saveMyDays(
+      updatedDays,
       nextRanges.length > 0
         ? "시간 구간을 삭제했어요."
-        : "마지막 시간 구간을 삭제하여 날짜 등록도 취소했어요.",
+        : "마지막 시간 구간을 삭제했어요.",
     );
   }
 
   function closeConfirmation() {
     setConfirmation(null);
-    setResetOpen(false);
   }
 
-  function handleConfirmation() {
-    try {
-      if (resetOpen) {
-        resetSchedule(meetingId);
-        setSaveMessage("");
-        setTab("input");
-        setOnlyAll(false);
-      } else if (confirmation) {
-        if (confirmation.date < dateKey(new Date())) {
-          throw new Error("지난 날짜는 확정할 수 없어요.");
-        }
-
-        confirmSchedule(meetingId, actorId, confirmation);
-      }
-
-      setSelectedKey(null);
-      setError("");
-    } catch (caught: unknown) {
-      setError(errorMessage(caught, "요청을 처리하지 못했어요."));
+  /**
+   * 최종 일정 확정
+   *
+   * userId 전달하지 않습니다.
+   * 백엔드 JWT + 모임장 권한으로 검증합니다.
+   */
+  async function handleConfirmation() {
+    if (!confirmation || !isOwner) {
+      closeConfirmation();
+      setError("모임장만 일정을 확정할 수 있어요.");
+      return;
     }
 
-    closeConfirmation();
+    if (confirmation.date < today) {
+      setError("지난 날짜는 확정할 수 없어요.");
+      closeConfirmation();
+      return;
+    }
+
+    setSaving(true);
+    setError("");
+
+    try {
+      const result = await confirmScheduleApi(
+        meetingId,
+        {
+          date: confirmation.date,
+          startMinute: confirmation.start,
+          endMinute: confirmation.end,
+        },
+      );
+
+      setConfirmed(result);
+      setSelectedKey(null);
+      setTab("result");
+    } catch (caught: unknown) {
+      setError(
+        errorMessage(
+          caught,
+          "일정을 확정하지 못했어요.",
+        ),
+      );
+    } finally {
+      setSaving(false);
+      closeConfirmation();
+    }
+  }
+
+  if (loading) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator
+            size="large"
+            color={COLORS.green}
+          />
+
+          <Text style={styles.description}>
+            참여자 일정과 확정 일정을 불러오는 중...
+          </Text>
+        </View>
+      </SafeAreaView>
+    );
   }
 
   return (
@@ -441,6 +715,7 @@ function TimeContent({
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
+        {/* 헤더 */}
         <View style={styles.header}>
           <Pressable
             accessibilityRole="button"
@@ -456,63 +731,79 @@ function TimeContent({
           </Pressable>
 
           <Text style={styles.title}>날짜·시간 조율</Text>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="일정 새로고침"
+            onPress={loadData}
+            style={styles.iconButton}
+          >
+            <Ionicons
+              name="refresh-outline"
+              size={22}
+              color={COLORS.primary}
+            />
+          </Pressable>
         </View>
 
         <Text style={styles.subtitle}>{title}</Text>
 
-        {/* 테스트용 참여자 전환 */}
-        <View style={styles.testBox}>
-          <Text style={styles.smallTitle}>
-            UI 테스트 · 가상 참여자 3명
-          </Text>
+        {/* 참여자 목록 */}
+        <View style={styles.memberCard}>
+          <Text style={styles.smallTitle}>모임 참여자</Text>
 
-          <Text style={styles.description}>
-            실제 계정과 연결되지 않은 테스트입니다. 참여자를 바꾸어
-            입력해 보세요. 새로고침하면 입력과 확정이 초기화돼요.
-          </Text>
+          {participants.map((participant) => (
+            <View
+              key={participant.memberId}
+              style={styles.memberRow}
+            >
+              <Text style={styles.memberName}>
+                {participant.name}
+                {participant.isOwner ? " · 모임장" : ""}
+              </Text>
 
-          <View style={styles.chipRow}>
-            {schedule.members.map((member) => {
-              const selected = member.id === actorId;
+              <Text
+                style={[
+                  styles.description,
+                  participant.availabilities?.some(
+                    (availability) =>
+                      availability.date >= today &&
+                      availability.timeRanges.length > 0,
+                  ) && styles.activeText,
+                ]}
+              >
+                {participant.availabilities?.some(
+                  (availability) =>
+                    availability.date >= today &&
+                    availability.timeRanges.length > 0,
+                )
+                  ? "입력 완료"
+                  : "미입력"}
+              </Text>
+            </View>
+          ))}
 
-              return (
-                <Pressable
-                  key={member.id}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected }}
-                  onPress={() => {
-                    setActorId(member.id);
-                    setSaveMessage("");
-                    setSelectedKey(null);
-                    setError("");
-                  }}
-                  style={[
-                    styles.chip,
-                    selected && styles.selectedChip,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.chipText,
-                      selected && styles.whiteText,
-                    ]}
-                  >
-                    {member.name}
-                    {member.id === schedule.ownerId ? " · 관리자" : ""}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+          {participants.length === 0 && (
+            <Text style={styles.description}>
+              모임 참여자가 없거나 조회되지 않았습니다.
+            </Text>
+          )}
         </View>
 
         {/* 탭 */}
         <View style={styles.tabs}>
-          {TABS.map(([value, label]) => (
+          {(
+            [
+              ["input", "내 가능 날짜"],
+              ["result", "시간대 후보"],
+            ] as const
+          ).map(([value, label]) => (
             <Pressable
               key={value}
               accessibilityRole="tab"
-              accessibilityState={{ selected: tab === value }}
+              accessibilityState={{
+                selected: tab === value,
+              }}
               onPress={() => {
                 setTab(value);
                 setError("");
@@ -540,13 +831,24 @@ function TimeContent({
           </Text>
         )}
 
-        {/* 확정 결과 */}
-        {schedule.confirmed && (
+        {saving && (
+          <View style={styles.savingRow}>
+            <ActivityIndicator
+              size="small"
+              color={COLORS.green}
+            />
+            <Text style={styles.description}>저장 중...</Text>
+          </View>
+        )}
+
+        {/* 확정 일정 */}
+        {confirmed && (
           <View style={styles.confirmedCard}>
             <View style={styles.between}>
               <Text style={styles.smallTitle}>
                 확정된 날짜·시간
               </Text>
+
               <Ionicons
                 name="checkmark-circle"
                 size={26}
@@ -555,24 +857,21 @@ function TimeContent({
             </View>
 
             <Text style={styles.resultTitle}>
-              {formatDate(schedule.confirmed.date)}
+              {formatDate(confirmed.date)}
             </Text>
 
             <Text style={styles.resultTitle}>
-              {formatTimeRange(schedule.confirmed)}
+              {clock(confirmed.startMinute)} ~{" "}
+              {clock(confirmed.endMinute)}
             </Text>
 
             <Text style={styles.description}>
-              {schedule.confirmed.memberIds.length}/
-              {schedule.members.length}명 참여 가능
-            </Text>
-
-            <Text style={styles.description}>
-              확정 후에는 날짜와 시간 입력을 변경할 수 없어요.
+              이 모임은 일정이 확정되어 있어요.
             </Text>
           </View>
         )}
 
+        {/* 내 가능 날짜 */}
         {tab === "input" ? (
           <>
             <View style={styles.noticeCard}>
@@ -581,6 +880,7 @@ function TimeContent({
                 size={23}
                 color={COLORS.green}
               />
+
               <Text style={styles.noticeText}>
                 가능한 날짜를 누르면 하루 종일 가능으로 등록돼요.
                 시간이 제한되어 있다면 세부 시간을 설정해 주세요.
@@ -612,7 +912,8 @@ function TimeContent({
                 </Pressable>
 
                 <Text style={styles.smallTitle}>
-                  {month.getFullYear()}년 {month.getMonth() + 1}월
+                  {month.getFullYear()}년{" "}
+                  {month.getMonth() + 1}월
                 </Text>
 
                 <Pressable
@@ -639,8 +940,13 @@ function TimeContent({
 
               <View style={styles.calendar}>
                 {WEEKDAYS.map((weekday) => (
-                  <View key={weekday} style={styles.calendarCell}>
-                    <Text style={styles.weekdayText}>{weekday}</Text>
+                  <View
+                    key={weekday}
+                    style={styles.calendarCell}
+                  >
+                    <Text style={styles.weekdayText}>
+                      {weekday}
+                    </Text>
                   </View>
                 ))}
 
@@ -668,30 +974,32 @@ function TimeContent({
 
                     const past = date < today;
                     const dayRanges = myDays[date] ?? [];
-                    const dayRegistered = dayRanges.length > 0;
-                    const dayAllDay = isAllDay(dayRanges);
+                    const dayRegistered =
+                      dayRanges.length > 0;
                     const selected = activeDate === date;
 
                     return (
-                      <View key={date} style={styles.calendarCell}>
+                      <View
+                        key={date}
+                        style={styles.calendarCell}
+                      >
                         <Pressable
                           accessibilityRole="button"
                           accessibilityLabel={`${formatDate(date)}, ${
-                            dayRegistered
-                              ? dayAllDay
-                                ? "하루 종일 가능"
-                                : "세부 시간 등록됨"
-                              : "미등록"
+                            dayRegistered ? "등록됨" : "미등록"
                           }`}
                           accessibilityState={{
                             selected,
-                            disabled: past,
+                            disabled: past || locked,
                           }}
-                          disabled={past}
+                          disabled={
+                            past || locked || saving
+                          }
                           onPress={() => selectDate(date)}
                           style={[
                             styles.dayButton,
-                            dayRegistered && styles.registeredDay,
+                            dayRegistered &&
+                              styles.registeredDay,
                             selected && styles.selectedDay,
                             past && styles.dimmed,
                           ]}
@@ -699,7 +1007,8 @@ function TimeContent({
                           <Text
                             style={[
                               styles.dayText,
-                              dayRegistered && styles.whiteText,
+                              dayRegistered &&
+                                styles.whiteText,
                             ]}
                           >
                             {day}
@@ -712,10 +1021,7 @@ function TimeContent({
               </View>
 
               <Text style={styles.description}>
-                초록색: 등록된 날짜 · 테두리: 현재 확인 중인 날짜
-              </Text>
-              <Text style={styles.description}>
-                등록된 날짜를 다시 누르면 입력 내용을 확인할 수 있어요.
+                초록색: 등록된 날짜 · 테두리: 선택한 날짜
               </Text>
             </View>
 
@@ -723,9 +1029,11 @@ function TimeContent({
               {formatDate(activeDate)}
             </Text>
 
-            <Text style={styles.sectionTitle}>참여 가능한 시간</Text>
+            <Text style={styles.sectionTitle}>
+              참여 가능한 시간
+            </Text>
 
-            {/* 선택한 날짜의 상태 */}
+            {/* 날짜 미등록 */}
             {!registered ? (
               <View style={styles.card}>
                 <Text style={styles.smallTitle}>
@@ -733,7 +1041,7 @@ function TimeContent({
                 </Text>
 
                 <Text style={styles.description}>
-                  달력에서 날짜를 누르거나 아래 버튼으로 등록해 주세요.
+                  날짜를 누르거나 아래 버튼으로 등록해 주세요.
                 </Text>
 
                 <ActionButton
@@ -758,6 +1066,7 @@ function TimeContent({
                       size={24}
                       color={COLORS.green}
                     />
+
                     <Text style={styles.smallTitle}>
                       하루 종일 가능
                     </Text>
@@ -790,7 +1099,6 @@ function TimeContent({
 
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityState={{ disabled: !canEditDate }}
                     disabled={!canEditDate}
                     onPress={openAddTime}
                     style={[
@@ -817,15 +1125,14 @@ function TimeContent({
 
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel="시간 구간 수정"
-                      accessibilityState={{ disabled: !canEditDate }}
                       disabled={!canEditDate}
                       style={styles.timeBody}
                       onPress={() => openEditTime(index)}
                     >
                       <Text style={styles.description}>
-                        {locked ? "등록된 시간" : "눌러서 시간 변경"}
+                        눌러서 시간 변경
                       </Text>
+
                       <Text style={styles.smallTitle}>
                         {formatTimeRange(range)}
                       </Text>
@@ -833,8 +1140,6 @@ function TimeContent({
 
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel="시간 구간 삭제"
-                      accessibilityState={{ disabled: !canEditDate }}
                       disabled={!canEditDate}
                       onPress={() => removeTime(index)}
                       style={[
@@ -860,10 +1165,10 @@ function TimeContent({
               </>
             )}
 
+            {/* 날짜 취소 */}
             {registered && !locked && (
               <Pressable
                 accessibilityRole="button"
-                accessibilityState={{ disabled: !canEditDate }}
                 disabled={!canEditDate}
                 onPress={removeDate}
                 style={[
@@ -886,7 +1191,7 @@ function TimeContent({
               </Text>
             )}
 
-            {/* 등록 내용 요약 */}
+            {/* 내 일정 요약 */}
             <View style={styles.card}>
               <Text style={styles.smallTitle}>
                 내가 등록한 날짜별 시간
@@ -900,10 +1205,14 @@ function TimeContent({
                 Object.keys(myDays)
                   .sort()
                   .map((date) => (
-                    <View key={date} style={styles.summaryItem}>
+                    <View
+                      key={date}
+                      style={styles.summaryItem}
+                    >
                       <Text style={styles.summaryDate}>
                         {formatDate(date)}
                       </Text>
+
                       <Text style={styles.description}>
                         {isAllDay(myDays[date])
                           ? "하루 종일 가능"
@@ -916,8 +1225,7 @@ function TimeContent({
               )}
 
               <Text style={styles.hint}>
-                변경 내용은 즉시 임시 저장돼요.
-                겹치거나 이어지는 세부 시간은 하나로 합쳐져요.
+                변경 내용은 서버에 즉시 저장돼요.
               </Text>
             </View>
 
@@ -931,29 +1239,45 @@ function TimeContent({
           </>
         ) : (
           <>
-            {/* 입력 현황 */}
+            {/* 참여자 입력 현황 */}
             <View style={styles.card}>
               <Text style={styles.smallTitle}>
-                입력 현황 · {answeredCount}/{schedule.members.length}명
+                입력 현황 · {answeredCount}/{participants.length}명
               </Text>
 
-              {schedule.members.map((member) => (
-                <View key={member.id} style={styles.memberRow}>
-                  <Text style={styles.memberName}>{member.name}</Text>
-                  <Text
-                    style={[
-                      styles.description,
-                      hasAnswer(member.id) && styles.activeText,
-                    ]}
+              {participants.map((participant) => {
+                const answered =
+                  participant.availabilities?.some(
+                    (availability) =>
+                      availability.date >= today &&
+                      availability.timeRanges.length > 0,
+                  );
+
+                return (
+                  <View
+                    key={participant.memberId}
+                    style={styles.memberRow}
                   >
-                    {hasAnswer(member.id) ? "입력 완료" : "미입력"}
-                  </Text>
-                </View>
-              ))}
+                    <Text style={styles.memberName}>
+                      {participant.name}
+                      {participant.isOwner ? " · 모임장" : ""}
+                    </Text>
+
+                    <Text
+                      style={[
+                        styles.description,
+                        answered && styles.activeText,
+                      ]}
+                    >
+                      {answered ? "입력 완료" : "미입력"}
+                    </Text>
+                  </View>
+                );
+              })}
 
               <Text style={styles.hint}>
-                하루 종일 가능은 해당 날짜의 모든 시간에 참여 가능한
-                것으로 계산해요. 미입력자도 전체 인원에는 포함돼요.
+                하루 종일 가능은 모든 시간에 참여할 수 있는 것으로
+                계산합니다. 미입력자도 전체 인원에 포함돼요.
               </Text>
             </View>
 
@@ -964,35 +1288,29 @@ function TimeContent({
 
               <Pressable
                 accessibilityRole="button"
-                accessibilityState={{ selected: onlyAll }}
-                style={styles.addButton}
                 onPress={() => {
                   setOnlyAll((value) => !value);
                   setSelectedKey(null);
                 }}
+                style={styles.addButton}
               >
                 <Text style={styles.activeText}>
-                  {onlyAll ? "전체 후보 보기" : "모두 가능한 시간만"}
+                  {onlyAll
+                    ? "전체 후보 보기"
+                    : "모두 가능한 시간만"}
                 </Text>
               </Pressable>
             </View>
 
             <Text style={styles.description}>
               가능한 인원이 많은 순으로 표시해요.
-              인원이 같으면 날짜·시간순으로 표시해요.
-            </Text>
-
-            <Text style={styles.hint}>
-              오늘 날짜의 이미 지난 시간은 자동으로 제외하지 않아요.
-              확정 전에 시간을 확인해 주세요.
             </Text>
 
             {visibleCandidates.length === 0 && (
               <View style={styles.card}>
                 <Text style={styles.description}>
-                  {onlyAll
-                    ? "모두 가능한 시간이 아직 없어요. 전체 후보를 확인하거나 입력을 조율해 주세요."
-                    : "등록된 후보가 없어요. 가능한 날짜를 먼저 선택해 주세요."}
+                  후보가 없어요. 참여자들이 가능한 시간을
+                  등록해 주세요.
                 </Text>
               </View>
             )}
@@ -1000,20 +1318,25 @@ function TimeContent({
             {visibleCandidates.map((candidate) => {
               const key = candidateKey(candidate);
               const selected = selectedKey === key;
-              const count = candidate.memberIds.length;
-              const allAvailable = count === schedule.members.length;
 
-              const memberNames = schedule.members
-                .filter((member) =>
-                  candidate.memberIds.includes(member.id),
+              const count = candidate.memberIds.length;
+
+              const allAvailable =
+                count === participants.length;
+
+              const memberNames = participants
+                .filter((participant) =>
+                  candidate.memberIds.includes(
+                    participant.memberId,
+                  ),
                 )
-                .map((member) => member.name)
+                .map((participant) => participant.name)
                 .join(", ");
 
               const percentage =
-                schedule.members.length === 0
+                participants.length === 0
                   ? 0
-                  : (count / schedule.members.length) * 100;
+                  : (count / participants.length) * 100;
 
               return (
                 <Pressable
@@ -1037,19 +1360,21 @@ function TimeContent({
                     <Text style={styles.smallTitle}>
                       {formatDate(candidate.date)}
                     </Text>
+
                     <Text style={styles.badge}>
                       {allAvailable
                         ? "모두 가능"
-                        : `${count}/${schedule.members.length}명 가능`}
+                        : `${count}/${participants.length}명 가능`}
                     </Text>
                   </View>
 
                   <Text style={styles.resultTitle}>
-                    {formatTimeRange(candidate)}
+                    {clock(candidate.start)} ~{" "}
+                    {clock(candidate.end)}
                   </Text>
 
                   <Text style={styles.description}>
-                    참여 가능: {memberNames}
+                    참여 가능: {memberNames || "없음"}
                   </Text>
 
                   <View style={styles.progressTrack}>
@@ -1079,19 +1404,23 @@ function TimeContent({
                       size={22}
                       color={COLORS.green}
                     />
+
                     <Text style={styles.noticeText}>
-                      후보를 확인한 뒤 관리자가 최종 날짜·시간을 확정해요.
+                      후보를 확인한 뒤 모임장이 최종 날짜·시간을
+                      확정해요.
                     </Text>
                   </View>
                 )}
 
                 {isOwner && (
                   <ActionButton
-                    disabled={!chosenCandidate}
+                    disabled={!chosenCandidate || saving}
                     title={
                       chosenCandidate
-                        ? `${formatDate(chosenCandidate.date)} ${formatTimeRange(
-                            chosenCandidate,
+                        ? `${formatDate(chosenCandidate.date)} ${clock(
+                            chosenCandidate.start,
+                          )} ~ ${clock(
+                            chosenCandidate.end,
                           )} 확정`
                         : "확정할 후보를 선택하세요"
                     }
@@ -1121,22 +1450,9 @@ function TimeContent({
           secondary
           onPress={goBack}
         />
-
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => {
-            setError("");
-            setResetOpen(true);
-          }}
-          style={styles.resetButton}
-        >
-          <Text style={styles.description}>
-            이 모임 테스트 데이터 초기화
-          </Text>
-        </Pressable>
       </ScrollView>
 
-      {/* 세부 시간 입력 */}
+      {/* 세부 시간 입력 Modal */}
       <Modal
         visible={editor !== null}
         transparent
@@ -1150,26 +1466,32 @@ function TimeContent({
               showsVerticalScrollIndicator={false}
               nestedScrollEnabled
             >
-              <Text style={styles.sectionTitle}>세부 시간 설정</Text>
+              <Text style={styles.sectionTitle}>
+                세부 시간 설정
+              </Text>
+
               <Text style={styles.description}>
-                {editor ? formatDate(editor.date) : ""} · 30분 단위
+                {editor ? formatDate(editor.date) : ""}
+                {" · "}
+                30분 단위
               </Text>
 
               {editor?.replaceAll && (
                 <Text style={styles.hint}>
-                  적용하면 ‘하루 종일 가능’ 대신 선택한 시간만 등록돼요.
-                  취소하면 하루 종일 가능 상태가 유지돼요.
+                  기존 하루 종일 가능 대신 선택한 시간만 등록돼요.
                 </Text>
               )}
 
               <Text style={styles.hint}>
                 자정을 넘는 시간은 날짜를 나눠 입력해 주세요.
-                종료 24:00은 선택한 날짜의 끝이에요.
               </Text>
 
               <View style={styles.pickerColumns}>
                 {(["start", "end"] as const).map((field) => (
-                  <View key={field} style={styles.pickerColumn}>
+                  <View
+                    key={field}
+                    style={styles.pickerColumn}
+                  >
                     <Text style={styles.smallTitle}>
                       {field === "start" ? "시작" : "종료"}
                       {" · "}
@@ -1181,40 +1503,52 @@ function TimeContent({
                       nestedScrollEnabled
                       showsVerticalScrollIndicator
                     >
-                      {Array.from({ length: 48 }, (_, index) => {
-                        const minute =
-                          (index + (field === "end" ? 1 : 0)) * 30;
+                      {Array.from(
+                        { length: 49 },
+                        (_, index) => {
+                          const minute = index * 30;
 
-                        const selected = editor?.[field] === minute;
+                          if (minute > 1440) return null;
 
-                        return (
-                          <Pressable
-                            key={minute}
-                            accessibilityRole="button"
-                            accessibilityState={{ selected }}
-                            onPress={() =>
-                              setEditor((current) =>
-                                current
-                                  ? { ...current, [field]: minute }
-                                  : null,
-                              )
-                            }
-                            style={[
-                              styles.timeOption,
-                              selected && styles.selectedChip,
-                            ]}
-                          >
-                            <Text
+                          const selected =
+                            editor?.[field] === minute;
+
+                          return (
+                            <Pressable
+                              key={minute}
+                              accessibilityRole="button"
+                              accessibilityState={{
+                                selected,
+                              }}
+                              onPress={() =>
+                                setEditor((current) =>
+                                  current
+                                    ? {
+                                        ...current,
+                                        [field]: minute,
+                                      }
+                                    : null,
+                                )
+                              }
                               style={[
-                                styles.chipText,
-                                selected && styles.whiteText,
+                                styles.timeOption,
+                                selected &&
+                                  styles.selectedChip,
                               ]}
                             >
-                              {clock(minute)}
-                            </Text>
-                          </Pressable>
-                        );
-                      })}
+                              <Text
+                                style={[
+                                  styles.timeOptionText,
+                                  selected &&
+                                    styles.whiteText,
+                                ]}
+                              >
+                                {clock(minute)}
+                              </Text>
+                            </Pressable>
+                          );
+                        },
+                      )}
                     </ScrollView>
                   </View>
                 ))}
@@ -1229,16 +1563,26 @@ function TimeContent({
                 </Text>
               )}
 
-              {editor && editor.start >= editor.end && (
-                <Text style={styles.errorText}>
-                  종료 시간을 시작 시간보다 늦게 선택해 주세요.
-                </Text>
-              )}
+              {editor &&
+                editor.start >= editor.end && (
+                  <Text style={styles.errorText}>
+                    종료 시간을 시작 시간보다 늦게 선택해 주세요.
+                  </Text>
+                )}
 
               <ActionButton
-                title="시간 적용 · 자동 저장"
+                title={
+                  saving
+                    ? "저장 중..."
+                    : "시간 적용 · 서버 저장"
+                }
                 onPress={applyTime}
-                disabled={!editor || editor.start >= editor.end || locked}
+                disabled={
+                  !editor ||
+                  editor.start >= editor.end ||
+                  locked ||
+                  saving
+                }
               />
 
               <ActionButton
@@ -1251,9 +1595,9 @@ function TimeContent({
         </View>
       </Modal>
 
-      {/* 확정 / 초기화 확인 */}
+      {/* 일정 확정 확인 Modal */}
       <Modal
-        visible={confirmation !== null || resetOpen}
+        visible={confirmation !== null}
         transparent
         animationType="fade"
         onRequestClose={closeConfirmation}
@@ -1265,47 +1609,44 @@ function TimeContent({
               showsVerticalScrollIndicator={false}
             >
               <Text style={styles.sectionTitle}>
-                {resetOpen
-                  ? "테스트 데이터를 초기화할까요?"
-                  : "이 일정으로 확정할까요?"}
+                이 일정으로 확정할까요?
               </Text>
 
-              {resetOpen ? (
-                <Text style={styles.description}>
-                  이 모임의 가상 참여자들이 입력한 날짜·시간과
-                  확정 결과를 모두 지워요.
-                </Text>
-              ) : confirmation ? (
+              {confirmation && (
                 <>
                   <Text style={styles.resultTitle}>
                     {formatDate(confirmation.date)}
                   </Text>
 
                   <Text style={styles.resultTitle}>
-                    {formatTimeRange(confirmation)}
+                    {clock(confirmation.start)} ~{" "}
+                    {clock(confirmation.end)}
                   </Text>
 
                   <Text style={styles.description}>
                     {confirmation.memberIds.length}/
-                    {schedule.members.length}명 참여 가능
+                    {participants.length}명 참여 가능
                   </Text>
 
                   {confirmation.memberIds.length <
-                    schedule.members.length && (
+                    participants.length && (
                     <Text style={styles.errorText}>
-                      미입력자 또는 해당 시간에 참여할 수 없는 사람이
-                      있어요. 이 일정으로 확정할지 확인해 주세요.
+                      일부 참여자가 참석할 수 없거나
+                      미입력 상태예요.
                     </Text>
                   )}
 
                   <Text style={styles.hint}>
-                    확정 후에는 날짜와 시간 입력이 잠겨요.
+                    확정 후에는 참여자들의 일정 입력이 잠깁니다.
                   </Text>
                 </>
-              ) : null}
+              )}
 
               <ActionButton
-                title={resetOpen ? "초기화하기" : "확정하기"}
+                title={
+                  saving ? "확정 중..." : "확정하기"
+                }
+                disabled={saving}
                 onPress={handleConfirmation}
               />
 
@@ -1333,6 +1674,12 @@ const styles = StyleSheet.create({
     alignSelf: "center",
     padding: 20,
     paddingBottom: 36,
+  },
+  loadingContainer: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 12,
   },
   header: {
     flexDirection: "row",
@@ -1406,33 +1753,25 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: COLORS.green,
   },
-  testBox: {
+  memberCard: {
     padding: 14,
     marginBottom: 16,
     borderRadius: 16,
-    backgroundColor: "#FFF5DC",
-  },
-  chipRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 6,
-    marginTop: 10,
-  },
-  chip: {
-    minHeight: 44,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    justifyContent: "center",
-    borderRadius: 12,
     backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
   },
-  chipText: {
-    fontSize: 12,
-    lineHeight: 19,
-    color: COLORS.primary,
+  memberRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+    marginTop: 8,
   },
-  selectedChip: {
-    backgroundColor: COLORS.green,
+  memberName: {
+    fontSize: 13,
+    lineHeight: 20,
+    color: COLORS.text,
   },
   tabs: {
     flexDirection: "row",
@@ -1585,10 +1924,6 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     color: COLORS.error,
   },
-  resetButton: {
-    padding: 16,
-    alignItems: "center",
-  },
   confirmedCard: {
     padding: 20,
     marginBottom: 14,
@@ -1603,18 +1938,6 @@ const styles = StyleSheet.create({
     lineHeight: 26,
     fontWeight: "600",
     color: COLORS.primary,
-  },
-  memberRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
-    marginTop: 8,
-  },
-  memberName: {
-    fontSize: 13,
-    lineHeight: 20,
-    color: COLORS.text,
   },
   selectedCard: {
     borderWidth: 2,
@@ -1659,6 +1982,12 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     color: COLORS.secondaryText,
   },
+  savingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginVertical: 8,
+  },
   modalOverlay: {
     flex: 1,
     padding: 20,
@@ -1700,5 +2029,11 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
+  },
+  timeOptionText: {
+    color: COLORS.text,
+  },
+  selectedChip: {
+    backgroundColor: COLORS.green,
   },
 });

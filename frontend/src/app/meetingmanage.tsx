@@ -392,10 +392,6 @@ function DateTimeSummary({
         >
           {description}
         </Text>
-
-        <Text style={styles.testNotice}>
-          UI 테스트 · 새로고침하면 입력과 확정이 초기화돼요.
-        </Text>
       </View>
 
       <Ionicons

@@ -1,6 +1,6 @@
 package com.example.gather.service;
 
-import com.example.gather.dto.MeetingCreateRequest;
+import com.example.gather.dto.*;
 import com.example.gather.entity.MeetingMembers;
 import com.example.gather.entity.Meetings;
 import com.example.gather.entity.Users;
@@ -9,20 +9,16 @@ import com.example.gather.repository.MeetingsRepository;
 import com.example.gather.repository.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import com.example.gather.dto.DepartureRequest;
-import com.example.gather.dto.PreferenceRequest;
-import com.example.gather.dto.MeetingUpdateRequest;
 import com.example.gather.repository.RegionVotesRepository;
 import com.example.gather.repository.CandidateRegionsRepository;
 import com.example.gather.util.InviteCodeUtil;
 import com.example.gather.repository.MeetingAvailabilityRepository;
-import com.example.gather.dto.AvailabilityRequest;
-import com.example.gather.dto.AvailabilityDateRequest;
-import com.example.gather.dto.AvailabilityTimeRangeRequest;
 import com.example.gather.entity.MeetingAvailability;
 import com.example.gather.repository.MeetingDateVoteRepository;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.*;
+import java.util.stream.Collectors;
 
 @Service
 public class MeetingService {
@@ -396,6 +392,133 @@ public class MeetingService {
         // 7. 새 일정 저장
         meetingAvailabilityRepository.saveAll(newAvailabilities);
 
+    }
+
+    public AvailabilityResponse getAvailability(
+            Long meetingId,
+            Long userId
+    ) {
+
+        // 1. 현재 로그인 사용자의 모임 참여 정보 조회
+        MeetingMembers currentMember =
+                meetingMembersRepository
+                        .findByMeeting_IdAndUser_Id(meetingId, userId)
+                        .orElseThrow(() ->
+                                new IllegalArgumentException(
+                                        "모임 참여자가 아닙니다."
+                                )
+                        );
+
+        // 2. 해당 모임의 전체 참여자 조회
+        List<MeetingMembers> members =
+                meetingMembersRepository.findAllByMeeting_Id(meetingId);
+
+        // 3. 참여자 ID 목록
+        List<Long> memberIds = members.stream()
+                .map(MeetingMembers::getId)
+                .toList();
+
+        // 4. 전체 참여자의 가능 시간 조회
+        List<MeetingAvailability> availabilities =
+                memberIds.isEmpty()
+                        ? Collections.emptyList()
+                        : meetingAvailabilityRepository
+                        .findAllByMeetingMember_IdInOrderByDateAscStartMinuteAsc(
+                                memberIds
+                        );
+
+        // 5. 참여자별 가능 시간 그룹화
+        Map<Long, List<MeetingAvailability>> availabilityMap =
+                availabilities.stream()
+                        .collect(Collectors.groupingBy(
+                                availability ->
+                                        availability.getMeetingMember().getId()
+                        ));
+
+        // 6. 참여자 응답 생성
+        List<AvailabilityResponse.ParticipantResponse> participants =
+                members.stream()
+                        .map(member -> {
+
+                            Long memberId = member.getId();
+
+                            boolean isMe =
+                                    member.getUser().getId().equals(userId);
+
+                            List<MeetingAvailability> memberAvailabilities =
+                                    availabilityMap.getOrDefault(
+                                            memberId,
+                                            Collections.emptyList()
+                                    );
+
+                            List<AvailabilityResponse.DateAvailabilityResponse>
+                                    dateResponses =
+                                    convertAvailabilities(memberAvailabilities);
+
+                            return new AvailabilityResponse.ParticipantResponse(
+                                    memberId,
+                                    member.getUser().getName(),
+                                    isMe,
+                                    member.getIsOwner(),
+                                    dateResponses
+                            );
+                        })
+                        .toList();
+
+        // 7. 현재 로그인 사용자의 일정만 별도로 추출
+        List<AvailabilityResponse.DateAvailabilityResponse>
+                myAvailabilities =
+                convertAvailabilities(
+                        availabilityMap.getOrDefault(
+                                currentMember.getId(),
+                                Collections.emptyList()
+                        )
+                );
+
+        // 8. 현재 로그인 사용자의 모임장 여부
+        boolean currentUserIsOwner = currentMember.getIsOwner();
+
+        // 9. 최종 응답
+        return new AvailabilityResponse(
+                participants,
+                myAvailabilities,
+                currentUserIsOwner
+        );
+    }
+
+    /**
+     * MeetingAvailability 목록을 날짜별로 그룹화
+     */
+    private List<AvailabilityResponse.DateAvailabilityResponse>
+    convertAvailabilities(List<MeetingAvailability> availabilities) {
+
+        Map<java.time.LocalDate, List<MeetingAvailability>> grouped =
+                availabilities.stream()
+                        .collect(Collectors.groupingBy(
+                                MeetingAvailability::getDate,
+                                TreeMap::new,
+                                Collectors.toList()
+                        ));
+
+        return grouped.entrySet().stream()
+                .map(entry -> {
+
+                    List<AvailabilityResponse.TimeRangeResponse> ranges =
+                            entry.getValue().stream()
+                                    .map(availability ->
+                                            new AvailabilityResponse.TimeRangeResponse(
+                                                    availability.getStartMinute(),
+                                                    availability.getEndMinute()
+                                            )
+                                    )
+                                    .toList();
+
+                    return new AvailabilityResponse.DateAvailabilityResponse(
+                            entry.getKey(),
+                            ranges
+                    );
+                })
+                .toList();
     }
 
     //모임 나가기

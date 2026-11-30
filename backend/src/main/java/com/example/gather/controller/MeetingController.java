@@ -1,8 +1,6 @@
 package com.example.gather.controller;
 
-import com.example.gather.dto.MeetingCreateRequest;
-import com.example.gather.dto.MeetingJoinRequest;
-import com.example.gather.dto.MeetingJoinResponse;
+import com.example.gather.dto.*;
 import com.example.gather.entity.MeetingMembers;
 import com.example.gather.entity.Meetings;
 import com.example.gather.entity.Users;
@@ -13,8 +11,6 @@ import com.example.gather.security.AuthPrincipal;
 import com.example.gather.service.MeetingService;
 import com.example.gather.util.ParticipantTokenUtil;
 import lombok.RequiredArgsConstructor;
-import com.example.gather.dto.MeetingUpdateRequest;
-import com.example.gather.dto.MeetingMemberResponse;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -22,9 +18,6 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
-import com.example.gather.dto.DepartureRequest;
-import com.example.gather.dto.PreferenceRequest;
-import com.example.gather.dto.AvailabilityRequest;
 
 import java.util.List;
 import java.util.Map;
@@ -336,6 +329,28 @@ public class MeetingController {
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(e.getMessage());
         }
+    }
+
+
+    @GetMapping("/{meetingId}/availability")
+    public ResponseEntity<AvailabilityResponse> getAvailability(
+            @PathVariable Long meetingId,
+            @AuthenticationPrincipal AuthPrincipal principal
+    ) {
+
+        if (principal == null || !principal.isUser()) {
+            throw new IllegalArgumentException(
+                    "로그인이 필요한 서비스입니다."
+            );
+        }
+
+        AvailabilityResponse response =
+                meetingService.getAvailability(
+                        meetingId,
+                        principal.id()
+                );
+
+        return ResponseEntity.ok(response);
     }
 
     // 일정 수정 (모임장 전용)

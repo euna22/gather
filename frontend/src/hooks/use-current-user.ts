@@ -2,7 +2,7 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 
 // 현재 로컬에서 실행 중인 백엔드 주소
-const BACKEND_URL = "http://localhost:8080";
+import { BACKEND_URL } from "@/config/api";
 
 type CurrentUser = {
   userId: number;

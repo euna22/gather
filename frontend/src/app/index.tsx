@@ -6,8 +6,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
 import { Image } from "expo-image";
-
-const BACKEND_URL = "http://localhost:8080";
+import { BACKEND_URL } from "@/config/api";
 
 export default function LoginScreen() {
   const router = useRouter();

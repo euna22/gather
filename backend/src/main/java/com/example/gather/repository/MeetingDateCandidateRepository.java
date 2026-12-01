@@ -2,6 +2,9 @@ package com.example.gather.repository;
 
 import com.example.gather.entity.MeetingDateCandidate;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 
@@ -18,4 +21,11 @@ public interface MeetingDateCandidateRepository
             Long meetingId,
             java.time.LocalDateTime candidateDatetime
     );
+
+    @Modifying
+    @Query(value = """
+        DELETE FROM meeting_date_candidates
+        WHERE meeting_id = :meetingId
+        """, nativeQuery = true)
+    void deleteAllByMeetingId(@Param("meetingId") Long meetingId);
 }

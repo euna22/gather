@@ -86,3 +86,6 @@
 /backend/src/main/resources/application.yml
 
 .env
+
+# IntelliJ IDEA (root)
+.idea/

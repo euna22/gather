@@ -14,7 +14,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useCurrentUser } from "@/hooks/use-current-user";
 
-const BACKEND_URL = "http://localhost:8080";
+import { BACKEND_URL } from "@/config/api";
 
 const COLORS = {
   background: "#F0FAF6",

@@ -13,6 +13,8 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { joinMeetingApi } from "@/api/meeting";
+import { saveParticipantToken } from "@/utils/participantToken";
 
 type Step = "input" | "detail" | "complete";
 type PreviewRole = "member" | "guest";
@@ -105,6 +107,10 @@ export default function JoinMeetingScreen() {
   const [nickname, setNickname] = useState("");
   const [error, setError] = useState("");
   const [completedName, setCompletedName] = useState("");
+  const [joining, setJoining] = useState(false);
+  const [joinedMeetingId, setJoinedMeetingId] = useState<number | null>(null);
+  const [joinedMemberId, setJoinedMemberId] = useState<number | null>(null);
+  const [joinedParticipantToken, setJoinedParticipantToken] = useState<string | null>(null);
 
   useEffect(() => {
     setInput(incomingCode);
@@ -131,24 +137,44 @@ export default function JoinMeetingScreen() {
     }
   }
 
-  function checkInvitation() {
+  async function checkInvitation() {
+    if (joining) return;
+
     setError("");
 
     try {
-      readInviteCode(input);
+      const code = readInviteCode(input);
+      setJoining(true);
 
-      // 초대 조회 API가 준비되면 이 위치에서 호출합니다.
-      // 입력 형식만 맞는다고 유효한 초대로 처리하지 않습니다.
-      setError(
-        "초대 확인 기능을 준비하고 있어요. " +
-          "현재는 아래 ‘화면 미리보기’에서 참여 화면을 확인할 수 있어요.",
+      const result = await joinMeetingApi(code);
+
+// 비회원 참여 토큰 저장
+      if (result.guest && result.participantToken) {
+        await saveParticipantToken(
+            result.meetingId,
+            result.participantToken
+        );
+      }
+
+      setJoinedMeetingId(result.meetingId);
+      setJoinedMemberId(result.memberId);
+      setJoinedParticipantToken(result.participantToken);
+
+      setCompletedName(
+          result.participantName ||
+          (result.guest ? "게스트" : user?.name || "회원"),
       );
+
+      setPreview(false);
+      setStep("complete");
     } catch (caught: unknown) {
       setError(
-        caught instanceof Error
-          ? caught.message
-          : "초대 정보를 확인하지 못했어요.",
+          caught instanceof Error
+              ? caught.message
+              : "모임 참여에 실패했어요. 다시 시도해 주세요.",
       );
+    } finally {
+      setJoining(false);
     }
   }
 

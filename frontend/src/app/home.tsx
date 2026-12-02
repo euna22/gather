@@ -1,8 +1,10 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
+import { useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,6 +13,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { deleteMeetingApi } from "@/api/meeting-delete";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useMyMeetings } from "@/hooks/use-my-meetings";
 
@@ -38,6 +41,66 @@ export default function HomeScreen() {
     error: meetingsError,
     reload,
   } = useMyMeetings();
+
+  const [selecting, setSelecting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [deletedIds, setDeletedIds] = useState<string[]>([]);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState(false);
+  const deleteLock = useRef(false);
+
+  // /api/meetings/my에는 현재 사용자가 모임장인 일정만 포함됩니다.
+  const visibleMeetings = meetings.filter((meeting) => !deletedIds.includes(meeting.id));
+  const selectedMeetings = visibleMeetings.filter((meeting) => selectedIds.includes(meeting.id));
+  const selectedCount = selectedMeetings.length;
+  const listReady = !loading && !!user && !error && !meetingsLoading && !meetingsError;
+
+  function toggleSelectionMode() {
+    if (deleteLock.current) return;
+    setSelecting(!selecting);
+    setSelectedIds([]);
+    setDeleteError(false);
+  }
+
+  function toggleMeetingSelection(id: string) {
+    if (deleteLock.current || !listReady) return;
+    setSelectedIds((current) =>
+      current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
+    );
+  }
+
+  function closeDeleteConfirm() {
+    if (!deleteLock.current) setConfirmOpen(false);
+  }
+
+  async function confirmSelectedDeletion() {
+    if (!confirmOpen || !listReady || !selectedCount || deleteLock.current) return;
+    deleteLock.current = true;
+    setDeleting(true);
+    setDeleteError(false);
+    const removed: string[] = [];
+    const failedIds: string[] = [];
+
+    try {
+      for (const meeting of selectedMeetings) {
+        try {
+          await deleteMeetingApi(meeting.id);
+          removed.push(meeting.id);
+        } catch {
+          failedIds.push(meeting.id);
+        }
+      }
+      setDeletedIds((current) => [...current, ...removed]);
+      setSelectedIds(failedIds);
+      setSelecting(failedIds.length > 0);
+      setDeleteError(failedIds.length > 0);
+      setConfirmOpen(false);
+    } finally {
+      deleteLock.current = false;
+      setDeleting(false);
+    }
+  }
 
   const userName = user?.name?.trim();
 
@@ -225,31 +288,68 @@ export default function HomeScreen() {
             {!meetingsLoading && !meetingsError && (
               <View style={styles.countBadge}>
                 <Text style={styles.countText}>
-                  {meetings.length}
+                  {visibleMeetings.length}
                 </Text>
               </View>
             )}
           </View>
 
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="약속 목록 새로고침"
-            accessibilityState={{ disabled: meetingsLoading }}
-            disabled={meetingsLoading}
-            onPress={reload}
-            style={({ pressed }) => [
-              styles.refreshButton,
-              meetingsLoading && styles.disabled,
-              pressed && styles.pressed,
-            ]}
-          >
-            <Ionicons
-              name="refresh-outline"
-              size={20}
-              color={COLORS.primary}
-            />
-          </Pressable>
+          <View style={styles.sectionActions}>
+            {listReady && visibleMeetings.length > 0 && (
+              <Pressable
+                accessibilityRole="button"
+                disabled={deleting}
+                onPress={toggleSelectionMode}
+                style={styles.compactSelectionButton}
+              >
+                <Text style={[styles.selectionText, styles.compactSelectionText]}>
+                  {selecting ? "선택 취소" : "선택 삭제"}
+                </Text>
+              </Pressable>
+            )}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="약속 목록 새로고침"
+              accessibilityState={{ disabled: meetingsLoading || deleting }}
+              disabled={meetingsLoading || deleting}
+              onPress={() => {
+                setDeleteError(false);
+                reload();
+              }}
+              style={({ pressed }) => [
+                styles.refreshButton,
+                (meetingsLoading || deleting) && styles.disabled,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Ionicons
+                name="refresh-outline"
+                size={20}
+                color={COLORS.primary}
+              />
+            </Pressable>
+          </View>
         </View>
+
+        {deleteError && (
+          <Text accessibilityRole="alert" style={styles.inlineDeleteError}>
+            삭제하지 못한 일정이 있어요. 잠시 후 다시 시도해 주세요.
+          </Text>
+        )}
+
+        {selecting && listReady && visibleMeetings.length > 0 && (
+          <View style={styles.selectionBar}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: !selectedCount || deleting }}
+              disabled={!selectedCount || deleting}
+              onPress={() => setConfirmOpen(true)}
+              style={[styles.selectionButton, !selectedCount && styles.disabled]}
+            >
+              <Text style={styles.deleteText}>선택한 {selectedCount}개 삭제</Text>
+            </Pressable>
+          </View>
+        )}
 
         {meetingsLoading && (
           <View style={styles.statusCard}>
@@ -294,7 +394,7 @@ export default function HomeScreen() {
 
         {!meetingsLoading &&
           !meetingsError &&
-          meetings.length === 0 && (
+          visibleMeetings.length === 0 && (
             <View style={styles.statusCard}>
               <View style={styles.emptyIconBox}>
                 <Ionicons
@@ -317,28 +417,34 @@ export default function HomeScreen() {
 
         {!meetingsLoading &&
           !meetingsError &&
-          meetings.map((meeting) => {
+          visibleMeetings.map((meeting) => {
             const hasParticipantCount =
               typeof meeting.participantCount === "number" &&
               Number.isInteger(meeting.participantCount) &&
               meeting.participantCount > 0;
 
+            const checked = selectedIds.includes(meeting.id);
+            const canSelect = selecting && listReady;
             return (
               <Pressable
                 key={meeting.id}
-                accessibilityRole="button"
-                accessibilityLabel={`${meeting.title} 일정 관리 열기`}
-                onPress={() =>
+                accessibilityRole={canSelect ? "checkbox" : "button"}
+                accessibilityLabel={canSelect ? meeting.title : `${meeting.title} 일정 관리 열기`}
+                accessibilityState={canSelect ? { checked, disabled: deleting } : { disabled: deleting }}
+                disabled={deleting}
+                onPress={() => {
+                  if (canSelect) {
+                    toggleMeetingSelection(meeting.id);
+                    return;
+                  }
                   router.push({
                     pathname: "/meetingmanage",
-                    params: {
-                      meetingId: meeting.id,
-                      title: meeting.title,
-                    },
-                  })
-                }
+                    params: { meetingId: meeting.id, title: meeting.title },
+                  });
+                }}
                 style={({ pressed }) => [
                   styles.meetingCard,
+                  canSelect && checked && styles.selectedMeetingCard,
                   pressed && styles.pressed,
                 ]}
               >
@@ -366,7 +472,7 @@ export default function HomeScreen() {
                 </View>
 
                 <Ionicons
-                  name="chevron-forward"
+                  name={canSelect ? (checked ? "checkbox-outline" : "square-outline") : "chevron-forward"}
                   size={20}
                   color={COLORS.primary}
                 />
@@ -374,6 +480,41 @@ export default function HomeScreen() {
             );
           })}
       </ScrollView>
+
+      <Modal
+        visible={confirmOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={closeDeleteConfirm}
+      >
+        <View style={styles.deleteOverlay}>
+          <View accessibilityViewIsModal style={styles.deleteDialog}>
+            <Text style={styles.statusTitle}>
+              {deleting ? "선택한 일정을 삭제하는 중이에요." : `선택한 일정 ${selectedCount}개를 삭제할까요?`}
+            </Text>
+            <Text style={styles.statusText}>
+              모임이 모든 참여자에게서 삭제돼요. 삭제 후에는 되돌릴 수 없어요.
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ busy: deleting, disabled: deleting || !listReady || !selectedCount }}
+              disabled={deleting || !listReady || !selectedCount}
+              onPress={() => void confirmSelectedDeletion()}
+              style={[styles.selectionButton, styles.confirmDeleteButton]}
+            >
+              <Text style={styles.deleteText}>{deleting ? "삭제 중…" : "삭제하기"}</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              disabled={deleting}
+              onPress={closeDeleteConfirm}
+              style={styles.selectionButton}
+            >
+              <Text style={styles.selectionText}>취소</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
 
       {/* 하단 메뉴 */}
       <View style={styles.bottomNav}>
@@ -434,6 +575,74 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
+  sectionActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  compactSelectionButton: {
+    minHeight: 36,
+    paddingHorizontal: 9,
+    borderRadius: 10,
+    backgroundColor: COLORS.mint,
+    justifyContent: "center",
+  },
+  compactSelectionText: {
+    fontSize: 12,
+  },
+  inlineDeleteError: {
+    marginBottom: 10,
+    fontSize: 12,
+    color: COLORS.error,
+  },
+  selectionBar: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "flex-end",
+    gap: 8,
+    marginBottom: 12,
+  },
+  selectionButton: {
+    minHeight: 44,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: COLORS.mint,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  selectionText: {
+    color: COLORS.primary,
+    fontWeight: "700",
+  },
+  deleteText: {
+    color: COLORS.error,
+    fontWeight: "700",
+  },
+  selectedMeetingCard: {
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.mint,
+  },
+  deleteOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0, 0, 0, 0.4)",
+    padding: 20,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  deleteDialog: {
+    width: "100%",
+    maxWidth: 420,
+    padding: 20,
+    borderRadius: 20,
+    backgroundColor: COLORS.white,
+    gap: 10,
+  },
+  confirmDeleteButton: {
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.error,
+  },
   container: {
     flex: 1,
     backgroundColor: COLORS.background,

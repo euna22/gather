@@ -2,6 +2,9 @@ package com.example.gather.repository;
 
 import com.example.gather.entity.MeetingDateVote;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
@@ -35,4 +38,11 @@ public interface MeetingDateVoteRepository
 
     // 특정 참여자의 모든 날짜 투표 삭제
     void deleteAllByMeetingMember_Id(Long meetingMemberId);
+
+    @Modifying
+    @Query("""
+        DELETE FROM MeetingDateVote v
+        WHERE v.candidate.meeting.id = :meetingId
+    """)
+    void deleteAllByMeetingId(@Param("meetingId") Long meetingId);
 }

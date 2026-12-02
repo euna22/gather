@@ -1,4 +1,5 @@
 import { apiFetch } from "@/utils/api-client";
+import { BACKEND_URL } from "@/config/api";
 
 export type Meeting = {
     id: string;
@@ -179,5 +180,89 @@ export async function createMeetingApi(
         id: String(result.meetingId),
         title: result.title ?? title,
         participantCount: null,
+    };
+}
+
+// POST /api/meetings/join
+// 초대 코드로 모임 참여 (로그인 / 비로그인 공통)
+
+export type MeetingJoinResponse = {
+    meetingId: number;
+    memberId: number;
+    guest: boolean;
+    participantName: string | null;
+    participantToken: string | null;
+};
+
+export async function joinMeetingApi(
+    inviteCode: string,
+    participantToken?: string,
+): Promise<MeetingJoinResponse> {
+    const code = inviteCode.trim();
+
+    if (!code) {
+        throw new Error("초대 코드를 입력해 주세요.");
+    }
+
+    let response: Response;
+
+    try {
+        response = await apiFetch(`/api/meetings/join`, {
+            method: "POST",
+            headers: {
+                Accept: "application/json",
+                ...(participantToken
+                    ? { "X-Participant-Token": participantToken }
+                    : {}),
+            },
+            body: JSON.stringify({
+                inviteCode: code,
+            }),
+        });
+    } catch {
+        throw new Error("서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.");
+    }
+
+    const data = await readResponse(response);
+
+    if (!isRecord(data)) {
+        throw new Error("모임 참여 응답 형식을 확인해 주세요.");
+    }
+
+    const meetingId = data.meetingId;
+    const memberId = data.memberId;
+
+    if (
+        typeof meetingId !== "number" ||
+        !Number.isSafeInteger(meetingId) ||
+        meetingId <= 0
+    ) {
+        throw new Error("모임 ID 응답이 올바르지 않아요.");
+    }
+
+    if (
+        typeof memberId !== "number" ||
+        !Number.isSafeInteger(memberId) ||
+        memberId <= 0
+    ) {
+        throw new Error("참여자 ID 응답이 올바르지 않아요.");
+    }
+
+    if (typeof data.guest !== "boolean") {
+        throw new Error("참여자 유형 응답이 올바르지 않아요.");
+    }
+
+    return {
+        meetingId,
+        memberId,
+        guest: data.guest,
+        participantName:
+            typeof data.participantName === "string"
+                ? data.participantName
+                : null,
+        participantToken:
+            typeof data.participantToken === "string"
+                ? data.participantToken
+                : null,
     };
 }

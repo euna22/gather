@@ -1,8 +1,9 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { useLocalSearchParams, useRouter } from "expo-router";
-import type { ComponentProps } from "react";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 import {
   ActivityIndicator,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,7 +12,9 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { useMeeting } from "@/hooks/use-my-meetings";
+import { deleteMeetingApi } from "@/api/meeting-delete";
+import { BACKEND_URL } from "@/config/api";
+import { useMeeting, useMyMeetings } from "@/hooks/use-my-meetings";
 import { useSchedule } from "@/stores/availability-store";
 import { clock } from "@/utils/availability";
 
@@ -81,6 +84,55 @@ function getActionText(action: FeatureAction): string {
   }
 }
 
+type MemberCountState =
+  | { status: "loading" }
+  | { status: "ready"; count: number }
+  | { status: "error" };
+
+function useMeetingMemberCount(meetingId: string | undefined) {
+  const [result, setResult] = useState<{
+    meetingId: string;
+    state: MemberCountState;
+  } | null>(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!meetingId || !/^[1-9][0-9]*$/.test(meetingId)) return;
+
+      const controller = new AbortController();
+      setResult({ meetingId, state: { status: "loading" } });
+
+      async function load(id: string) {
+        try {
+          const response = await fetch(`${BACKEND_URL}/api/meetings/${id}/members`, {
+            credentials: "include",
+            headers: { Accept: "application/json" },
+            signal: controller.signal,
+          });
+          if (!response.ok) throw new Error();
+          const members: unknown = await response.json();
+          if (!Array.isArray(members)) throw new Error();
+
+          if (!controller.signal.aborted) {
+            setResult({ meetingId: id, state: { status: "ready", count: members.length } });
+          }
+        } catch {
+          if (!controller.signal.aborted) {
+            setResult({ meetingId: id, state: { status: "error" } });
+          }
+        }
+      }
+
+      void load(meetingId);
+      return () => controller.abort();
+    }, [meetingId]),
+  );
+
+  return result && result.meetingId === meetingId
+    ? result.state
+    : ({ status: "loading" } as const);
+}
+
 export default function MeetingManageScreen() {
   const router = useRouter();
 
@@ -94,6 +146,53 @@ export default function MeetingManageScreen() {
 
   const { meeting, loading, error, reload } =
     useMeeting(meetingId);
+  const members = useMeetingMemberCount(meeting?.id === meetingId ? meetingId : undefined);
+  const participantCount = members.status === "ready" ? members.count : null;
+
+  const { meetings: ownedMeetings, loading: ownershipLoading, error: ownershipError } =
+    useMyMeetings();
+  const canDelete = Boolean(
+    meeting && meeting.id === meetingId && !ownershipLoading && !ownershipError &&
+      ownedMeetings.some((owned) => owned.id === meeting.id),
+  );
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const deleteLock = useRef(false);
+  const mounted = useRef(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  function closeDelete() {
+    if (deleteLock.current) return;
+    setConfirmOpen(false);
+    setDeleteError(null);
+  }
+
+  async function confirmDelete() {
+    if (!meeting || !canDelete || deleteLock.current) return;
+    deleteLock.current = true;
+    setDeleting(true);
+    setDeleteError(null);
+
+    try {
+      await deleteMeetingApi(meeting.id);
+      if (mounted.current) {
+        setConfirmOpen(false);
+        router.replace("/home");
+      }
+    } catch (caught) {
+      if (mounted.current) {
+        setDeleteError(caught instanceof Error ? caught.message : "모임을 삭제하지 못했어요.");
+      }
+    } finally {
+      deleteLock.current = false;
+      if (mounted.current) setDeleting(false);
+    }
+  }
 
   function goBack() {
     if (router.canGoBack()) {
@@ -236,9 +335,9 @@ export default function MeetingManageScreen() {
             <View style={styles.meetingSection}>
               <View style={styles.badge}>
                 <Text style={styles.badgeText}>
-                  {meeting.participantCount === null
+                  {participantCount === null
                     ? "일정"
-                    : meeting.participantCount === 1
+                    : participantCount === 1
                       ? "개인 일정"
                       : "모임 일정"}
                 </Text>
@@ -249,9 +348,11 @@ export default function MeetingManageScreen() {
               </Text>
 
               <Text style={styles.participantText}>
-                {meeting.participantCount === null
-                  ? "참여자 정보 연결 예정"
-                  : `참여자 ${meeting.participantCount}명`}
+                {members.status === "ready"
+                  ? `참여자 ${members.count}명`
+                  : members.status === "error"
+                    ? "참여자 수를 불러오지 못했어요."
+                    : "참여자 수를 불러오는 중이에요."}
               </Text>
             </View>
 
@@ -344,9 +445,74 @@ export default function MeetingManageScreen() {
                 </View>
               ),
             )}
+
+            {canDelete && (
+              <Pressable
+                accessibilityRole="button"
+                style={styles.inviteButton}
+                onPress={() =>
+                  router.push({
+                    pathname: "/meetinginvite",
+                    params: { meetingId: meeting.id },
+                  })
+                }
+              >
+                <Ionicons name="person-add-outline" size={20} color={COLORS.primary} />
+                <Text style={styles.actionText}>초대코드 발급받기</Text>
+              </Pressable>
+            )}
+
+            {canDelete && (
+              <Pressable
+                accessibilityRole="button"
+                style={styles.deleteButton}
+                onPress={() => {
+                  setDeleteError(null);
+                  setConfirmOpen(true);
+                }}
+              >
+                <Text style={styles.deleteText}>모임 삭제</Text>
+              </Pressable>
+            )}
           </>
         )}
       </ScrollView>
+
+      <Modal
+        visible={confirmOpen && canDelete}
+        transparent
+        animationType="fade"
+        onRequestClose={closeDelete}
+      >
+        <View style={styles.deleteOverlay}>
+          <View accessibilityViewIsModal style={styles.deleteDialog}>
+            <Text style={styles.sectionTitle}>모임을 삭제할까요?</Text>
+            <Text style={styles.statusText}>
+              ‘{meeting?.title}’ 모임이 모든 참여자에게서 삭제돼요. 삭제 후에는 되돌릴 수 없어요.
+            </Text>
+            {deleteError && (
+              <Text accessibilityRole="alert" style={styles.errorText}>{deleteError}</Text>
+            )}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: deleting, busy: deleting }}
+              disabled={deleting}
+              style={styles.deleteButton}
+              onPress={() => void confirmDelete()}
+            >
+              <Text style={styles.deleteText}>{deleting ? "삭제 중…" : "삭제하기"}</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              disabled={deleting}
+              style={[styles.retryButton, { alignItems: "center" }]}
+              onPress={closeDelete}
+            >
+              <Text style={styles.actionText}>취소</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -416,6 +582,45 @@ function IconBox({ name }: { name: IconName }) {
 }
 
 const styles = StyleSheet.create({
+  inviteButton: {
+    marginTop: 12,
+    padding: 14,
+    borderRadius: 14,
+    backgroundColor: COLORS.mint,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  deleteButton: {
+    marginTop: 12,
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: COLORS.error,
+    backgroundColor: COLORS.white,
+    alignItems: "center",
+  },
+  deleteText: {
+    color: COLORS.error,
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  deleteOverlay: {
+    flex: 1,
+    padding: 20,
+    backgroundColor: "rgba(0, 0, 0, 0.4)",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  deleteDialog: {
+    width: "100%",
+    maxWidth: 420,
+    padding: 20,
+    borderRadius: 20,
+    backgroundColor: COLORS.white,
+    gap: 8,
+  },
   container: {
     flex: 1,
     backgroundColor: COLORS.background,

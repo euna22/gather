@@ -46,33 +46,62 @@ public class MeetingController {
                 .toList();
     }
 
-    // 로그인한 사용자의 내 모임 목록 조회
     @GetMapping("/my")
     public ResponseEntity<?> getMyMeetings(
             @AuthenticationPrincipal AuthPrincipal principal
     ) {
-        // 로그인 여부 확인
-        if (principal == null || !principal.isUser()) {
+        // 인증 정보가 없는 경우
+        if (principal == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                    .body("로그인이 필요합니다.");
+                    .body("인증이 필요합니다.");
         }
 
-        // 해당 사용자가 참여 중인 모임 조회
-        return ResponseEntity.ok(
-                meetingMembersRepository
-                        .findMeeting_IdByUser_Id(principal.id())
-                        .stream()
-                        .map(member -> {
-                            Meetings meeting = member.getMeeting();
+        // 1. 회원: 가입한 모든 모임 조회
+        if (principal.isUser()) {
+            List<Map<String, Object>> meetings =
+                    meetingMembersRepository
+                            .findAllByUser_Id(principal.id())
+                            .stream()
+                            .map(member -> {
+                                Meetings meeting = member.getMeeting();
 
-                            return Map.<String, Object>of(
-                                    "meetingId", meeting.getId(),
-                                    "title", meeting.getTitle(),
-                                    "createdAt", meeting.getCreated_at()
-                            );
-                        })
-                        .toList()
-        );
+                                return Map.<String, Object>of(
+                                        "meetingId", meeting.getId(),
+                                        "title", meeting.getTitle(),
+                                        "createdAt", meeting.getCreated_at()
+                                );
+                            })
+                            .toList();
+
+            return ResponseEntity.ok(meetings);
+        }
+
+        // 2. 비회원: 토큰에 연결된 모임 조회
+        if (principal.isGuest()) {
+            var member = meetingMembersRepository.findById(principal.id())
+                    .filter(m -> m.getMeeting().getId().equals(principal.meetingId()));
+
+            if (member.isEmpty()) {
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                        .body("유효하지 않은 참여자 인증입니다.");
+            }
+
+            Meetings meeting = member.get().getMeeting();
+
+            List<Map<String, Object>> meetings = List.of(
+                    Map.<String, Object>of(
+                            "meetingId", meeting.getId(),
+                            "title", meeting.getTitle(),
+                            "createdAt", meeting.getCreated_at()
+                    )
+            );
+
+            return ResponseEntity.ok(meetings);
+        }
+
+        // 그 외 인증 타입
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .body("인증이 필요합니다.");
     }
 
     // 비회원도 특정 모임 조회 가능
@@ -187,7 +216,14 @@ public class MeetingController {
                             MeetingMembers.createMember(meeting, user, false)));
 
             return ResponseEntity.ok(
-                    new MeetingJoinResponse(member.getId(), false, null, null));
+                    new MeetingJoinResponse(
+                            meetingId,
+                            member.getId(),
+                            false,
+                            null,
+                            null
+                    )
+            );
         }
 
         // 4. 기존 게스트 토큰이 있는 경우: 중복 생성 방지
@@ -199,7 +235,12 @@ public class MeetingController {
                             HttpStatus.UNAUTHORIZED, "참여 정보를 찾을 수 없습니다."));
 
             return ResponseEntity.ok(new MeetingJoinResponse(
-                    member.getId(), true, member.getParticipantName(), null));
+                    meetingId,
+                    member.getId(),
+                    true,
+                    member.getParticipantName(),
+                    null
+            ));
         }
 
         // 5. 신규 게스트
@@ -225,7 +266,13 @@ public class MeetingController {
 
         return ResponseEntity.status(HttpStatus.CREATED).body(
                 new MeetingJoinResponse(
-                        guest.getId(), true, guest.getParticipantName(), rawToken));
+                        meetingId,
+                        guest.getId(),
+                        true,
+                        guest.getParticipantName(),
+                        rawToken
+                )
+        );
     }
 
 
@@ -331,26 +378,53 @@ public class MeetingController {
         }
     }
 
-
+    // 현재 프론트 연동용: 로그인 사용자가 참여한 모임의 일정 조회
     @GetMapping("/{meetingId}/availability")
     public ResponseEntity<AvailabilityResponse> getAvailability(
             @PathVariable Long meetingId,
             @AuthenticationPrincipal AuthPrincipal principal
     ) {
-
         if (principal == null || !principal.isUser()) {
-            throw new IllegalArgumentException(
-                    "로그인이 필요한 서비스입니다."
-            );
+            throw new IllegalArgumentException("로그인이 필요한 서비스입니다.");
         }
 
         AvailabilityResponse response =
-                meetingService.getAvailability(
-                        meetingId,
-                        principal.id()
-                );
+                meetingService.getAvailability(meetingId, principal.id());
 
         return ResponseEntity.ok(response);
+    }
+
+    // 전체 참여자별 가능 일정 조회 (회원 + 비회원)
+    @GetMapping("/{meetingId}/availability/all")
+    public ResponseEntity<?> getAllAvailability(
+            @PathVariable Long meetingId
+    ) {
+        try {
+            List<MeetingAvailabilityResponse> result =
+                    meetingService.getAvailability(meetingId);
+
+            return ResponseEntity.ok(Map.of(
+                    "meetingId", meetingId,
+                    "availabilities", result
+            ));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
+    }
+
+    // 모임 전체 공통 일정 조회
+    @GetMapping("/{meetingId}/common-availability")
+    public ResponseEntity<?> getCommonAvailability(
+            @PathVariable Long meetingId
+    ) {
+        try {
+            CommonAvailabilityResponse result =
+                    meetingService.getCommonAvailability(meetingId);
+
+            return ResponseEntity.ok(result);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
     }
 
     // 일정 수정 (모임장 전용)

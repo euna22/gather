@@ -30,6 +30,10 @@ public interface MeetingMembersRepository extends JpaRepository<MeetingMembers, 
 
     boolean existsByMeeting_idAndUser_id(Long meetingId, Long userId);
 
+    // 로그인 사용자가 참여 중인 전체 모임 조회 (모임장 포함)
+    @EntityGraph(attributePaths = "meeting")
+    List<MeetingMembers> findAllByUser_Id(Long userId);
+
     // 특정 모임의 전체 참여자 조회
     @EntityGraph(attributePaths = "user")
     List<MeetingMembers> findAllByMeeting_Id(Long meetingId);

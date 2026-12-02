@@ -1,7 +1,6 @@
 export const USE_MOCK_API = false;
 
 import { apiFetch } from "@/utils/api-client";
-import { BACKEND_URL } from "@/config/api";
 import {
   getParticipantToken,
   getAllParticipantTokens,

@@ -1,4 +1,4 @@
-import { BACKEND_URL } from "@/config/api";
+import { apiFetch } from "@/utils/api-client";
 
 export async function issueMeetingInviteCode(meetingId: string): Promise<string> {
   if (!/^[1-9][0-9]*$/.test(meetingId)) {
@@ -7,10 +7,9 @@ export async function issueMeetingInviteCode(meetingId: string): Promise<string>
 
   let response: Response;
   try {
-    response = await fetch(`${BACKEND_URL}/api/meetings/${meetingId}/invite`, {
+    response = await apiFetch(`/api/meetings/${meetingId}/invite`, {
       method: "POST",
-      credentials: "include",
-      headers: { Accept: "application/json, text/plain" },
+      headers: { Accept: "application/json" },
       redirect: "error",
     });
   } catch {

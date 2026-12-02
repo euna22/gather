@@ -1,5 +1,4 @@
 import { apiFetch } from "@/utils/api-client";
-import { BACKEND_URL } from "@/config/api";
 
 export type Meeting = {
     id: string;

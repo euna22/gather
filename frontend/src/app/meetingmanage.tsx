@@ -13,10 +13,10 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { deleteMeetingApi } from "@/api/meeting-delete";
-import { BACKEND_URL } from "@/config/api";
 import { useMeeting, useMyMeetings } from "@/hooks/use-my-meetings";
 import { useSchedule } from "@/stores/availability-store";
 import { clock } from "@/utils/availability";
+import { apiFetch } from "@/utils/api-client";
 
 type IconName = ComponentProps<typeof Ionicons>["name"];
 type FeatureAction = "time" | "region" | "vote" | "places";
@@ -104,8 +104,7 @@ function useMeetingMemberCount(meetingId: string | undefined) {
 
       async function load(id: string) {
         try {
-          const response = await fetch(`${BACKEND_URL}/api/meetings/${id}/members`, {
-            credentials: "include",
+          const response = await apiFetch(`/api/meetings/${id}/members`, {
             headers: { Accept: "application/json" },
             signal: controller.signal,
           });

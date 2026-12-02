@@ -1,4 +1,4 @@
-import { BACKEND_URL } from "@/config/api";
+import { apiFetch } from "@/utils/api-client";
 
 type MeetingJoinResult = {
   meetingId: number;
@@ -9,14 +9,12 @@ type MeetingJoinResult = {
 export async function joinMeetingApi(
   inviteCode: string,
   participantName?: string,
-  credentials: "include" | "omit" = "include",
 ): Promise<MeetingJoinResult> {
   let response: Response;
 
   try {
-    response = await fetch(`${BACKEND_URL}/api/meetings/join`, {
+    response = await apiFetch(`/api/meetings/join`, {
       method: "POST",
-      credentials,
       headers: {
         "Content-Type": "application/json",
         Accept: "application/json",

@@ -44,4 +44,7 @@ public interface MeetingMembersRepository extends JpaRepository<MeetingMembers, 
 
     // 모임 삭제 시 해당 모임의 참여자 삭제
     void deleteAllByMeeting_Id(Long meetingId);
+
+    //사용자가 참여 중인 모임 목록 조회
+    List<MeetingMembers> findMeeting_IdByUser_Id(Long userId);
 }

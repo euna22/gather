@@ -1,3 +1,4 @@
+import { apiFetch } from "@/utils/api-client";
 import { BACKEND_URL } from "@/config/api";
 
 export type Meeting = {
@@ -121,13 +122,8 @@ export async function requestCreateMeeting(
     let response: Response;
 
     try {
-        response = await fetch(`${BACKEND_URL}/api/meetings`, {
+        response = await apiFetch(`/api/meetings`, {
             method: "POST",
-            credentials: "include",
-            headers: {
-                "Content-Type": "application/json",
-                Accept: "application/json",
-            },
             body: JSON.stringify({ title }),
         });
     } catch {
@@ -211,11 +207,9 @@ export async function joinMeetingApi(
     let response: Response;
 
     try {
-        response = await fetch(`${BACKEND_URL}/api/meetings/join`, {
+        response = await apiFetch(`/api/meetings/join`, {
             method: "POST",
-            credentials: "include",
             headers: {
-                "Content-Type": "application/json",
                 Accept: "application/json",
                 ...(participantToken
                     ? { "X-Participant-Token": participantToken }

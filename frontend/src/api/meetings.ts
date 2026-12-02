@@ -1,5 +1,6 @@
 export const USE_MOCK_API = false;
 
+import { apiFetch } from "@/utils/api-client";
 import { BACKEND_URL } from "@/config/api";
 import {
   getParticipantToken,
@@ -131,13 +132,8 @@ export async function createMeetingApi(
   let response: Response;
 
   try {
-    response = await fetch(`${BACKEND_URL}/api/meetings`, {
+    response = await apiFetch(`/api/meetings`, {
       method: "POST",
-      credentials: "include",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      },
       body: JSON.stringify({ title }),
     });
   } catch {
@@ -186,11 +182,10 @@ export async function getMyMeetingsApi(
       headers["X-Participant-Token"] = token;
     }
 
-    const response = await fetch(
-        `${BACKEND_URL}/api/meetings/my`,
+    const response = await apiFetch(
+        `/api/meetings/my`,
         {
           method: "GET",
-          credentials: "include",
           headers,
           signal,
         },
@@ -260,11 +255,10 @@ export async function getMeetingApi(
   // 해당 모임의 비회원 토큰 조회
   const participantToken = await getParticipantToken(Number(id));
 
-  const response = await fetch(
-      `${BACKEND_URL}/api/meetings/${encodeURIComponent(id)}`,
+  const response = await apiFetch(
+      `/api/meetings/${encodeURIComponent(id)}`,
       {
         method: "GET",
-        credentials: "include",
         headers: {
           Accept: "application/json",
           ...(participantToken
@@ -308,11 +302,9 @@ export async function joinMeetingApi(
   let response: Response;
 
   try {
-    response = await fetch(`${BACKEND_URL}/api/meetings/join`, {
+    response = await apiFetch(`/api/meetings/join`, {
       method: "POST",
-      credentials: "include",
       headers: {
-        "Content-Type": "application/json",
         Accept: "application/json",
         ...(participantToken
             ? { "X-Participant-Token": participantToken }

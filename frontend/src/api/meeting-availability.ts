@@ -1,4 +1,4 @@
-import { BACKEND_URL } from "@/config/api";
+import { apiFetch } from "@/utils/api-client";
 
 export type AvailabilityTimeRangeRequest = {
   startMinute: number;
@@ -124,14 +124,10 @@ export function convertToAvailabilityRequest(
 }
 
 export async function getAvailabilityApi(meetingId: string) {
-  const response = await fetch(
-    `${BACKEND_URL}/api/meetings/${meetingId}/availability`,
+  const response = await apiFetch(
+    `/api/meetings/${meetingId}/availability`,
     {
       method: "GET",
-      credentials: "include",
-      headers: {
-        Accept: "application/json",
-      },
     },
   );
 
@@ -143,9 +139,8 @@ export async function getAvailabilityApi(meetingId: string) {
 }
 
 export async function updateAvailabilityApi(meetingId: string, input: AvailabilityRequest) {
-  const response = await fetch(`${BACKEND_URL}/api/meetings/${meetingId}/availability`, {
-    method: "PUT", credentials: "include",
-    headers: { Accept: "application/json", "Content-Type": "application/json" },
+  const response = await apiFetch(`/api/meetings/${meetingId}/availability`, {
+    method: "PUT", 
     body: JSON.stringify(input),
   });
 
@@ -158,14 +153,10 @@ export async function updateAvailabilityApi(meetingId: string, input: Availabili
 }
 
 export async function getConfirmedScheduleApi(meetingId: string) {
-  const response = await fetch(
-    `${BACKEND_URL}/api/meetings/${meetingId}/schedule/confirm`,
+  const response = await apiFetch(
+    `/api/meetings/${meetingId}/schedule/confirm`,
     {
       method: "GET",
-      credentials: "include",
-      headers: {
-        Accept: "application/json",
-      },
     },
   );
 
@@ -184,15 +175,10 @@ export async function confirmScheduleApi(
   meetingId: string | number,
   request: ConfirmScheduleRequest
 ): Promise<ConfirmedSchedule> {
-  const response = await fetch(
-    `${BACKEND_URL}/api/meetings/${meetingId}/schedule/confirm`,
+  const response = await apiFetch(
+    `/api/meetings/${meetingId}/schedule/confirm`,
     {
       method: "PUT",
-      credentials: "include",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      },
       body: JSON.stringify(request),
     }
   );

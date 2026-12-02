@@ -1,4 +1,5 @@
-import { BACKEND_URL } from "@/config/api";
+import { apiFetch } from "@/utils/api-client";
+
 const TIMEOUT_MS = 20_000;
 
 export type VoteStatus = "NOT_STARTED" | "IN_PROGRESS" | "COMPLETED";
@@ -85,7 +86,7 @@ async function request(
   body?: object,
   signal?: AbortSignal,
 ): Promise<unknown> {
-  const url = `${BACKEND_URL}/api/meetings/${id(meetingId)}/votes${suffix}`;
+  const url = `/api/meetings/${id(meetingId)}/votes${suffix}`;
   const controller = new AbortController();
   const cancel = () => controller.abort();
   let timedOut = false;
@@ -96,9 +97,8 @@ async function request(
     controller.abort();
   }, TIMEOUT_MS);
   try {
-    const response = await fetch(url, {
+    const response = await apiFetch(url, {
       method,
-      credentials: "include",
       signal: controller.signal,
       headers: body
         ? { Accept: "application/json", "Content-Type": "application/json" }

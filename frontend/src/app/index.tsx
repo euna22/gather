@@ -1,19 +1,73 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import { Pressable, StyleSheet } from "react-native";
+import { Pressable, StyleSheet, Platform, Alert } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-
+import * as WebBrowser from "expo-web-browser";
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
 import { BACKEND_URL } from "@/config/api";
+import { saveToken } from "@/utils/token";
 
 export default function LoginScreen() {
   const router = useRouter();
 
-  function handleSocialLogin(provider: "google" | "kakao") {
-    window.location.href = `${BACKEND_URL}/oauth2/authorization/${provider}`;
-  }
+  const handleSocialLogin = async (
+    provider: "google" | "kakao"
+  ) => {
+    try {
+      // 웹에서는 기존 로그인 방식 유지
+      if(Platform.OS === "web") {
+        window.location.href = `${BACKEND_URL}/oauth2/authorization/${provider}`;
+        return;
+      }
+
+      // 앱에서는 앱 전용 OAuth 시작 주소 사용
+      const authUrl = `${BACKEND_URL}/api/auth/mobile/${provider}`;
+
+      // OAuth 성공 후 앱으로 돌아올 주소
+      const redirectUrl = "gather://login-callback";
+
+      const result = await WebBrowser.openAuthSessionAsync(
+        authUrl,
+        redirectUrl
+      );
+
+      if(result.type !== "success" || !result.url) {
+        return;
+      }
+
+      // 딥링크 URL에서 JWT 추출
+      const callbackUrl = new URL(result.url);
+      const params = new URLSearchParams(
+        callbackUrl.hash.startsWith("#")
+          ? callbackUrl.hash.substring(1)
+          : callbackUrl.hash
+      );
+
+      const accessToken = params.get("accessToken");
+
+      if(!accessToken) {
+        throw new Error("로그인 토큰을 받지 못했습니다.");
+      }
+
+      // JWT를 기기에 저장
+      await saveToken(accessToken);
+
+      // 로그인 완료 후 홈으로 이동
+      router.replace("/home");
+
+    } catch(error) {
+      console.error("소셜 로그인 오류:", error);
+
+      Alert.alert(
+        "로그인 실패",
+        error instanceof Error
+          ? error.message
+          : "로그인 중 오류가 발생했습니다."
+      );
+    }
+  };
 
   return (
     <ThemedView style={styles.container}>

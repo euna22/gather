@@ -1,8 +1,6 @@
 import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
-
-// 현재 로컬에서 실행 중인 백엔드 주소
-import { BACKEND_URL } from "@/config/api";
+import { apiFetch } from "@/utils/api-client";
 
 type CurrentUser = {
   userId: number;
@@ -37,14 +35,8 @@ export function useCurrentUser() {
 
       async function loadCurrentUser() {
         try {
-          const response = await fetch(`${BACKEND_URL}/api/users/me`, {
+          const response = await apiFetch(`/api/users/me`, {
             method: "GET",
-
-            // 로그인할 때 발급된 HttpOnly 쿠키를 함께 전송
-            credentials: "include",
-            headers: {
-              Accept: "application/json",
-            },
             signal: controller.signal,
           });
 

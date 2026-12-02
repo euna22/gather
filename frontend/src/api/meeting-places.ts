@@ -1,7 +1,6 @@
 import { normalizePlaceUrl, type PlaceDraft } from "./saved-places";
-import { BACKEND_URL } from "@/config/api";
+import { apiFetch } from "@/utils/api-client";
 
-const BASE_URL = `${BACKEND_URL}/api/meetings`;
 export type MeetingPlace = PlaceDraft & {
   memo: string;
   meetingPlaceId: string;
@@ -122,12 +121,11 @@ async function request(
   body?: unknown,
   signal?: AbortSignal,
 ): Promise<unknown> {
-  const url = `${BASE_URL}/${id(meetingId)}/places${path}`;
+  const url = `/api/meetings/${id(meetingId)}/places${path}`;
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await apiFetch(url, {
       method,
-      credentials: "include",
       signal,
       headers: {
         Accept: "application/json",

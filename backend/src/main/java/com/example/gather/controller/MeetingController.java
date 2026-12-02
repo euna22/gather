@@ -57,10 +57,10 @@ public class MeetingController {
                     .body("로그인이 필요합니다.");
         }
 
-        // 해당 사용자가 모임장인 모임 조회
+        // 해당 사용자가 참여 중인 모임 조회
         return ResponseEntity.ok(
                 meetingMembersRepository
-                        .findAllByUser_IdAndIsOwnerTrue(principal.id())
+                        .findMeeting_IdByUser_Id(principal.id())
                         .stream()
                         .map(member -> {
                             Meetings meeting = member.getMeeting();

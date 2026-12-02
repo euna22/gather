@@ -1,5 +1,4 @@
-
-import { BACKEND_URL } from "@/config/api";
+import { apiFetch } from "@/utils/api-client";
 
 export type Meeting = {
     id: string;
@@ -122,13 +121,8 @@ export async function requestCreateMeeting(
     let response: Response;
 
     try {
-        response = await fetch(`${BACKEND_URL}/api/meetings`, {
+        response = await apiFetch(`/api/meetings`, {
             method: "POST",
-            credentials: "include",
-            headers: {
-                "Content-Type": "application/json",
-                Accept: "application/json",
-            },
             body: JSON.stringify({ title }),
         });
     } catch {

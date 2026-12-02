@@ -1,4 +1,4 @@
-import { BACKEND_URL } from "@/config/api";
+import { apiFetch } from "@/utils/api-client";
 
 export const PLACE_CATEGORIES = [
   "음식점",
@@ -180,9 +180,8 @@ async function request(
 ): Promise<unknown> {
   let response: Response;
   try {
-    response = await fetch(`${BACKEND_URL}/api/places${path}`, {
+    response = await apiFetch(`/api/places${path}`, {
       method,
-      credentials: "include",
       headers: {
         Accept: "application/json",
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),

@@ -1,4 +1,4 @@
-import { BACKEND_URL } from "@/config/api";
+import { apiFetch } from "@/utils/api-client";
 
 export type DepartureInput = {
   departureName: string;
@@ -110,11 +110,10 @@ async function request(
   signal: AbortSignal,
   body?: unknown,
 ): Promise<unknown> {
-  const response = await fetch(
-    `${BACKEND_URL}/api/meetings/${validateMeetingId(meetingId)}${path}`,
+  const response = await apiFetch(
+    `/api/meetings/${validateMeetingId(meetingId)}${path}`,
     {
       method,
-      credentials: "include",
       signal,
       headers: {
         Accept: "application/json",

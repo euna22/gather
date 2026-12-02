@@ -36,6 +36,7 @@ spring:
             redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
             scope:
               - profile_nickname
+              - account_email
             client-name: Kakao
 
           google:
@@ -71,6 +72,16 @@ gather:
 gemini:
   api-key: YOUR_GEMINI_API_KEY
   model: gemini-3.5-flash-lite
+
+frontend:
+  redirect-url: http://localhost:8081/home
+
+app:
+  auth:
+    cookie:
+      secure: true
+      same-site: None
+    app-redirect-url: "gather://login-callback"
 ```
 
 | 설정 항목 | 용도 |

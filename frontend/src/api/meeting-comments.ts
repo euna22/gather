@@ -1,4 +1,4 @@
-import { BACKEND_URL } from "@/config/api";
+import { apiFetch } from "@/utils/api-client";
 
 export type MeetingComment = {
   commentId: string;
@@ -70,15 +70,14 @@ async function request(
   signal?: AbortSignal,
 ): Promise<unknown> {
   const url =
-    `${BACKEND_URL}/api/meetings/${parseId(meetingId)}` +
+    `/api/meetings/${parseId(meetingId)}` +
     `/places/${parseId(meetingPlaceId)}/comments${path}`;
 
   let response: Response;
 
   try {
-    response = await fetch(url, {
+    response = await apiFetch(url, {
       method,
-      credentials: "include",
       signal,
       headers: {
         Accept: "application/json",

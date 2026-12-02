@@ -1,4 +1,4 @@
-import { BACKEND_URL } from "@/config/api";
+import { apiFetch } from "@/utils/api-client";
 
 export type CandidateInput = {
   regionName: string;
@@ -74,12 +74,12 @@ async function readResponse(response: Response): Promise<unknown> {
 }
 
 function endpoint(meetingId: string, regionId?: string): string {
-  return `${BACKEND_URL}/api/meetings/${id(meetingId)}/candidates${regionId ? `/${id(regionId)}` : ""}`;
+  return `/api/meetings/${id(meetingId)}/candidates${regionId ? `/${id(regionId)}` : ""}`;
 }
 
 export async function getCandidatesApi(meetingId: string, signal?: AbortSignal): Promise<RegionCandidate[]> {
-  const response = await fetch(endpoint(meetingId), {
-    credentials: "include", headers: { Accept: "application/json" }, signal,
+  const response = await apiFetch(endpoint(meetingId), {
+    signal,
   });
   const data = await readResponse(response);
   if (!Array.isArray(data)) throw new Error("후보 목록 응답이 배열이 아니에요.");
@@ -88,9 +88,8 @@ export async function getCandidatesApi(meetingId: string, signal?: AbortSignal):
 
 export async function createCandidateApi(meetingId: string, input: CandidateInput): Promise<RegionCandidate> {
   const body = validateCandidate(input);
-  const response = await fetch(endpoint(meetingId), {
-    method: "POST", credentials: "include",
-    headers: { Accept: "application/json", "Content-Type": "application/json" },
+  const response = await apiFetch(endpoint(meetingId), {
+    method: "POST",
     body: JSON.stringify(body),
   });
   return parseCandidate(await readResponse(response), meetingId);
@@ -98,9 +97,8 @@ export async function createCandidateApi(meetingId: string, input: CandidateInpu
 
 export async function updateCandidateApi(meetingId: string, regionId: string, input: CandidateInput): Promise<RegionCandidate> {
   const body = validateCandidate(input);
-  const response = await fetch(endpoint(meetingId, regionId), {
-    method: "PATCH", credentials: "include",
-    headers: { Accept: "application/json", "Content-Type": "application/json" },
+  const response = await apiFetch(endpoint(meetingId, regionId), {
+    method: "PATCH", 
     // 현재 서버의 직접 수정 규칙에 맞춰 직접 등록 후보로 처리합니다.
     body: JSON.stringify({ ...body, isRecommendation: false }),
   });
@@ -110,8 +108,8 @@ export async function updateCandidateApi(meetingId: string, regionId: string, in
 }
 
 export async function deleteCandidateApi(meetingId: string, regionId: string): Promise<void> {
-  const response = await fetch(endpoint(meetingId, regionId), {
-    method: "DELETE", credentials: "include", headers: { Accept: "application/json" },
+  const response = await apiFetch(endpoint(meetingId, regionId), {
+    method: "DELETE", 
   });
   await readResponse(response);
 }

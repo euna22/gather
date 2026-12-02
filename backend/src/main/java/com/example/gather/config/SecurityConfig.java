@@ -37,7 +37,7 @@ public class SecurityConfig {
 
         http
                 .csrf(csrf -> csrf.disable())
-                .cors(Customizer.withDefaults())
+                .cors(cors -> cors.configurationSource(corsConfigurationSource()))
 
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
@@ -45,7 +45,8 @@ public class SecurityConfig {
                                 "/error",
                                 "/api/auth/**",
                                 "/oauth2/**",
-                                "/login/**"
+                                "/login/**",
+                                "/api/auth/mobile/**"
                         ).permitAll()
 
                         // 비회원 모임 조회 허용
@@ -123,7 +124,8 @@ public class SecurityConfig {
         config.setAllowedHeaders(List.of(
                 "Authorization",
                 "Content-Type",
-                "X-Participant-Token"
+                "X-Participant-Token",
+                "ngrok-skip-browser-warning"
         ));
 
         UrlBasedCorsConfigurationSource source =

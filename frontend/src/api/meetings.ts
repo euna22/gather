@@ -1,6 +1,6 @@
 export const USE_MOCK_API = false;
 
-import { BACKEND_URL } from "@/config/api";
+import { apiFetch } from "@/utils/api-client";
 
 export type Meeting = {
   id: string;
@@ -127,13 +127,8 @@ export async function createMeetingApi(
   let response: Response;
 
   try {
-    response = await fetch(`${BACKEND_URL}/api/meetings`, {
+    response = await apiFetch(`/api/meetings`, {
       method: "POST",
-      credentials: "include",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      },
       body: JSON.stringify({ title }),
     });
   } catch {
@@ -166,14 +161,10 @@ export async function createMeetingApi(
 export async function getMyMeetingsApi(
     signal?: AbortSignal,
 ): Promise<Meeting[]> {
-  const response = await fetch(
-      `${BACKEND_URL}/api/meetings/my`,
+  const response = await apiFetch(
+      `/api/meetings/my`,
       {
         method: "GET",
-        credentials: "include",
-        headers: {
-          Accept: "application/json",
-        },
         signal,
       },
   );
@@ -194,14 +185,10 @@ export async function getMeetingApi(
 ): Promise<Meeting> {
   const id = parseId(meetingId.trim());
 
-  const response = await fetch(
-    `${BACKEND_URL}/api/meetings/${encodeURIComponent(id)}`,
+  const response = await apiFetch(
+    `/api/meetings/${encodeURIComponent(id)}`,
     {
       method: "GET",
-      credentials: "include",
-      headers: {
-        Accept: "application/json",
-      },
       signal,
     },
   );

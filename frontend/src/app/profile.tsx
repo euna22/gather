@@ -14,7 +14,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useCurrentUser } from "@/hooks/use-current-user";
 
-import { BACKEND_URL } from "@/config/api";
+import { apiFetch } from "@/utils/api-client";
 
 const COLORS = {
   background: "#F0FAF6",
@@ -79,9 +79,8 @@ export default function ProfileScreen() {
     setLogoutError(null);
 
     try {
-      const response = await fetch(`${BACKEND_URL}/api/auth/logout`, {
+      const response = await apiFetch(`/api/auth/logout`, {
         method: "POST",
-        credentials: "include",
       });
 
       // 기존 로그아웃 API의 성공 응답 기준 유지

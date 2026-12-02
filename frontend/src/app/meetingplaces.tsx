@@ -36,6 +36,9 @@ import {
   type SavedPlace,
 } from "@/api/saved-places";
 
+import { getConfirmedScheduleApi, type ConfirmedSchedule } from "@/api/meeting-availability";
+import { clock } from "@/utils/availability";
+
 import { getVoteResultApi, getVoteStatusApi } from "@/api/region-votes";
 
 import RegionMapPicker from "@/components/region-map-picker";
@@ -69,7 +72,7 @@ function Button({
   disabled = false,
 }: {
   title: string;
-  onPress: () => void;
+  onPress?: () => void;
   secondary?: boolean;
   disabled?: boolean;
 }) {
@@ -99,19 +102,10 @@ type ConfirmedRegionState =
   | { status: "confirmed"; name: string }
   | { status: "error"; message: string };
 
-function ConfirmedRegionCard({
-  meetingId,
-  reloadKey,
-  disabled,
-}: {
-  meetingId: string;
-  reloadKey: number;
-  disabled: boolean;
-}) {
+function useConfirmedRegion(meetingId: string, reloadKey: number, retryKey: number) {
   const [state, setState] = useState<ConfirmedRegionState>({
     status: "loading",
   });
-  const [retryKey, setRetryKey] = useState(0);
 
   useFocusEffect(
     useCallback(() => {
@@ -129,8 +123,10 @@ function ConfirmedRegionCard({
           }
 
           const result = await getVoteResultApi(meetingId, controller.signal);
+          const name = result.confirmedRegionName.trim();
+          if (!name) throw new Error("확정 지역 정보가 비어 있어요.");
           if (!controller.signal.aborted) {
-            setState({ status: "confirmed", name: result.confirmedRegionName });
+            setState({ status: "confirmed", name });
           }
         } catch (caught: unknown) {
           if (!controller.signal.aborted) {
@@ -144,6 +140,18 @@ function ConfirmedRegionCard({
     }, [meetingId, reloadKey, retryKey]),
   );
 
+  return state;
+}
+
+function ConfirmedRegionCard({
+  state,
+  disabled,
+  onRetry,
+}: {
+  state: ConfirmedRegionState;
+  disabled: boolean;
+  onRetry: () => void;
+}) {
   return (
     <View style={s.regionCard}>
       <View style={s.regionHeading}>
@@ -178,7 +186,7 @@ function ConfirmedRegionCard({
             title="지역 다시 불러오기"
             secondary
             disabled={disabled}
-            onPress={() => setRetryKey((value) => value + 1)}
+            onPress={onRetry}
           />
         </>
       )}
@@ -186,16 +194,69 @@ function ConfirmedRegionCard({
   );
 }
 
-function ConfirmedDateTimeCard() {
+type ConfirmedDateTimeState =
+  | { status: "loading" }
+  | { status: "pending" }
+  | { status: "confirmed"; schedule: ConfirmedSchedule }
+  | { status: "error" };
+
+function useConfirmedDateTime(meetingId: string, reloadKey: number, retryKey: number) {
+  const [state, setState] = useState<ConfirmedDateTimeState>({ status: "loading" });
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      setState({ status: "loading" });
+
+      async function load() {
+        try {
+          const schedule = await getConfirmedScheduleApi(meetingId);
+          if (!active) return;
+          setState(schedule ? { status: "confirmed", schedule } : { status: "pending" });
+        } catch {
+          if (active) setState({ status: "error" });
+        }
+      }
+
+      void load();
+      return () => { active = false; };
+    }, [meetingId, reloadKey, retryKey]),
+  );
+
+  return state;
+}
+
+function ConfirmedDateTimeCard({
+  state,
+  disabled,
+  onRetry,
+}: {
+  state: ConfirmedDateTimeState;
+  disabled: boolean;
+  onRetry: () => void;
+}) {
   return (
     <View style={s.regionCard}>
       <View style={s.regionHeading}>
         <Ionicons name="calendar-outline" size={23} color={C.primary} />
         <Text style={s.regionLabel}>확정된 날짜·시간</Text>
       </View>
-      <Text style={s.description}>
-        연결되면 확정된 날짜와 시간이 여기에 표시돼요.
-      </Text>
+      {state.status === "confirmed" ? (
+        <Text style={s.regionName}>
+          {state.schedule.date} · {clock(state.schedule.startMinute)} ~ {clock(state.schedule.endMinute)}
+        </Text>
+      ) : state.status === "error" ? (
+        <>
+          <Text accessibilityRole="alert" style={s.error}>날짜·시간을 불러오지 못했어요.</Text>
+          <Button title="날짜·시간 다시 불러오기" secondary disabled={disabled} onPress={onRetry} />
+        </>
+      ) : (
+        <Text style={s.description}>
+          {state.status === "loading"
+            ? "확정된 날짜·시간을 확인하고 있어요."
+            : "날짜·시간이 아직 확정되지 않았어요."}
+        </Text>
+      )}
     </View>
   );
 }
@@ -293,7 +354,6 @@ export default function MeetingPlacesScreen() {
       meetingTitle={meeting.title}
       currentUserId={String(user.userId)}
       onBack={goBack}
-      onConfirm={() => router.replace("/home")}
     />
   );
 }
@@ -303,13 +363,11 @@ function PlacesContent({
   meetingTitle,
   currentUserId,
   onBack,
-  onConfirm,
 }: {
   meetingId: string;
   meetingTitle: string;
   currentUserId: string;
   onBack: () => void;
-  onConfirm: () => void;
 }) {
   const [mode, setMode] = useState<Mode>("list");
   const [places, setPlaces] = useState<MeetingPlace[]>([]);
@@ -328,6 +386,12 @@ function PlacesContent({
   const [busy, setBusy] = useState(false);
   const [commentsBusy, setCommentsBusy] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const [regionRetryKey, setRegionRetryKey] = useState(0);
+  const [dateRetryKey, setDateRetryKey] = useState(0);
+  const region = useConfirmedRegion(meetingId, reloadKey, regionRetryKey);
+  const dateTime = useConfirmedDateTime(meetingId, reloadKey, dateRetryKey);
+  const hasConfirmedPlan = region.status === "confirmed" && dateTime.status === "confirmed";
+
   const [deleteOpen, setDeleteOpen] = useState(false);
 
   const busyRef = useRef(false);
@@ -749,11 +813,15 @@ function PlacesContent({
 
           {(mode === "list" || mode === "share") && (
             <>
-              <ConfirmedDateTimeCard />
-              <ConfirmedRegionCard
-                meetingId={meetingId}
-                reloadKey={reloadKey}
+              <ConfirmedDateTimeCard
+                state={dateTime}
                 disabled={locked}
+                onRetry={() => setDateRetryKey((value) => value + 1)}
+              />
+              <ConfirmedRegionCard
+                state={region}
+                disabled={locked}
+                onRetry={() => setRegionRetryKey((value) => value + 1)}
               />
             </>
           )}
@@ -880,14 +948,16 @@ function PlacesContent({
                   )}
                 </>
               )}
-              <Button
-                title="모임 일정 확정"
-                disabled={locked || loading}
-                onPress={() => {
-                  if (isLocked() || loading) return;
-                  onConfirm();
-                }}
-              />
+              <Button title="모임 일정 확정" disabled />
+              <Text style={s.description}>
+                {hasConfirmedPlan
+                  ? "현재 모임을 최종 확정할 수 없어요."
+                  : region.status === "error" || dateTime.status === "error"
+                    ? "만남 지역과 날짜·시간을 다시 불러와 주세요."
+                    : region.status === "loading" || dateTime.status === "loading"
+                      ? "만남 지역과 날짜·시간의 확정 여부를 확인하고 있어요."
+                      : "만남 지역과 날짜·시간을 모두 확정해 주세요."}
+              </Text>
             </>
           )}
 

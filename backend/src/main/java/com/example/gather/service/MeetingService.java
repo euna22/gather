@@ -15,9 +15,17 @@ import com.example.gather.util.InviteCodeUtil;
 import com.example.gather.repository.MeetingAvailabilityRepository;
 import com.example.gather.entity.MeetingAvailability;
 import com.example.gather.repository.MeetingDateVoteRepository;
+import com.example.gather.dto.MeetingAvailabilityResponse;
+import com.example.gather.dto.CommonAvailabilityResponse;
+import com.example.gather.repository.MeetingDateCandidateRepository;
+import com.example.gather.util.ParticipantTokenUtil;
+import com.example.gather.security.AuthPrincipal;
+
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
-import java.util.*;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
@@ -30,6 +38,7 @@ public class MeetingService {
     private final CandidateRegionsRepository candidateRegionsRepository;
     private final MeetingAvailabilityRepository meetingAvailabilityRepository;
     private final MeetingDateVoteRepository meetingDateVoteRepository;
+    private final MeetingDateCandidateRepository meetingDateCandidateRepository;
 
     public MeetingService(
             UserRepository userRepository,
@@ -38,7 +47,8 @@ public class MeetingService {
             RegionVotesRepository regionVotesRepository,
             CandidateRegionsRepository candidateRegionsRepository,
             MeetingAvailabilityRepository meetingAvailabilityRepository,
-            MeetingDateVoteRepository meetingDateVoteRepository
+            MeetingDateVoteRepository meetingDateVoteRepository,
+            MeetingDateCandidateRepository meetingDateCandidateRepository
     ) {
         this.userRepository = userRepository;
         this.meetingsRepository = meetingsRepository;
@@ -47,6 +57,7 @@ public class MeetingService {
         this.candidateRegionsRepository = candidateRegionsRepository;
         this.meetingAvailabilityRepository = meetingAvailabilityRepository;
         this.meetingDateVoteRepository = meetingDateVoteRepository;
+        this.meetingDateCandidateRepository = meetingDateCandidateRepository;
     }
 
 
@@ -98,7 +109,7 @@ public class MeetingService {
         // 1. 모임 존재 여부 확인
         Meetings meeting = meetingsRepository.findById(meetingId)
                 .orElseThrow(() ->
-                        new IllegalArgumentException("존재하지 않는 일정입니다."));
+                        new IllegalArgumentException("존재하지 않는 모임입니다."));
 
         // 2. 삭제 요청자가 해당 모임의 모임장인지 확인
         MeetingMembers member = meetingMembersRepository
@@ -107,14 +118,27 @@ public class MeetingService {
                         new IllegalArgumentException("해당 모임의 참여자가 아닙니다."));
 
         if (!Boolean.TRUE.equals(member.getIsOwner())) {
-            throw new IllegalArgumentException("모임장만 일정을 삭제할 수 있습니다.");
+            throw new IllegalArgumentException("모임장만 모임을 삭제할 수 있습니다.");
         }
 
-        // 3. 연관 데이터 삭제 (FK 충돌 방지를 위해 자식부터 삭제)
+        // 3. 연관 데이터 삭제 (자식 테이블부터 삭제)
+
+        // 3-1. 지역 투표 삭제
         regionVotesRepository.deleteAllByMeeting_Id(meetingId);
 
+        // 3-2. 후보 지역 삭제
         candidateRegionsRepository.deleteAllByMeeting_Id(meetingId);
 
+        // 3-3. 날짜 후보 투표 삭제 (추가)
+        meetingDateVoteRepository.deleteAllByMeetingId(meetingId);
+
+        // 3-4. 날짜 후보 삭제 (추가)
+        meetingDateCandidateRepository.deleteAllByMeetingId(meetingId);
+
+        // 3-5. 참여자 가능 시간 삭제
+        meetingAvailabilityRepository.deleteAllByMeetingId(meetingId);
+
+        // 3-6. 참여자 삭제
         meetingMembersRepository.deleteAllByMeeting_Id(meetingId);
 
         // 4. 모임 본체 삭제
@@ -394,20 +418,90 @@ public class MeetingService {
 
     }
 
-    public AvailabilityResponse getAvailability(
-            Long meetingId,
-            Long userId
+    @Transactional
+    public MeetingJoinResponse joinMeeting(
+            MeetingJoinRequest request,
+            AuthPrincipal principal
     ) {
+        // 1. 초대 코드로 모임 조회
+        Meetings meeting = meetingsRepository.findByInviteCode(request.getInviteCode())
+                .orElseThrow(() -> new IllegalArgumentException("유효하지 않은 초대 코드입니다."));
+
+        // 2. 로그인 사용자 참여 처리
+        if (principal != null && principal.isUser()) {
+            Users user = userRepository.findById(principal.id())
+                    .orElseThrow(() -> new IllegalArgumentException("사용자를 찾을 수 없습니다."));
+
+            // 이미 참여한 모임이면 기존 멤버 반환
+            MeetingMembers existingMember =
+                    meetingMembersRepository.findByMeeting_IdAndUser_Id(
+                            meeting.getId(), user.getId()
+                    ).orElse(null);
+
+            if (existingMember != null) {
+                return new MeetingJoinResponse(
+                        meeting.getId(),
+                        existingMember.getId(),
+                        false,
+                        existingMember.getParticipantName(),
+                        null
+                );
+            }
+
+            // 신규 회원 참여
+            MeetingMembers member = MeetingMembers.builder()
+                    .meeting(meeting)
+                    .user(user)
+                    .isOwner(false)
+                    .build();
+            meetingMembersRepository.save(member);
+
+            return new MeetingJoinResponse(
+                    meeting.getId(),
+                    member.getId(),
+                    false,
+                    member.getParticipantName(),
+                    null
+            );
+        }
+
+        // 3. 비회원 참여 처리
+        String rawToken = ParticipantTokenUtil.generateToken();
+        String hashedToken = ParticipantTokenUtil.hashToken(rawToken);
+
+        long guestCount = meetingMembersRepository.countByMeeting_IdAndUserIsNull(
+                meeting.getId()
+        );
+
+        MeetingMembers guest = MeetingMembers.builder()
+                .meeting(meeting)
+                .user(null)
+                .isOwner(false)
+                .participantName("익명" + (guestCount + 1))
+                .participantToken(hashedToken)
+                .build();
+
+        meetingMembersRepository.save(guest);
+
+        return new MeetingJoinResponse(
+                meeting.getId(),
+                guest.getId(),
+                true,
+                guest.getParticipantName(),
+                rawToken
+        );
+    }
+
+    // 로그인 사용자가 참여한 모임의 일정 조회 (프론트 연동용)
+    @Transactional(readOnly = true)
+    public AvailabilityResponse getAvailability(Long meetingId, Long userId) {
 
         // 1. 현재 로그인 사용자의 모임 참여 정보 조회
         MeetingMembers currentMember =
                 meetingMembersRepository
                         .findByMeeting_IdAndUser_Id(meetingId, userId)
                         .orElseThrow(() ->
-                                new IllegalArgumentException(
-                                        "모임 참여자가 아닙니다."
-                                )
-                        );
+                                new IllegalArgumentException("모임 참여자가 아닙니다."));
 
         // 2. 해당 모임의 전체 참여자 조회
         List<MeetingMembers> members =
@@ -421,64 +515,50 @@ public class MeetingService {
         // 4. 전체 참여자의 가능 시간 조회
         List<MeetingAvailability> availabilities =
                 memberIds.isEmpty()
-                        ? Collections.emptyList()
+                        ? List.of()
                         : meetingAvailabilityRepository
-                        .findAllByMeetingMember_IdInOrderByDateAscStartMinuteAsc(
-                                memberIds
-                        );
+                          .findAllByMeetingMember_IdInOrderByDateAscStartMinuteAsc(memberIds);
 
         // 5. 참여자별 가능 시간 그룹화
         Map<Long, List<MeetingAvailability>> availabilityMap =
                 availabilities.stream()
                         .collect(Collectors.groupingBy(
-                                availability ->
-                                        availability.getMeetingMember().getId()
+                                a -> a.getMeetingMember().getId()
                         ));
 
-        // 6. 참여자 응답 생성
+        // 6. 참여자 응답 생성 (회원/게스트 모두 안전하게 처리)
         List<AvailabilityResponse.ParticipantResponse> participants =
                 members.stream()
                         .map(member -> {
-
                             Long memberId = member.getId();
+                            boolean isMe = member.getUser() != null
+                                    && member.getUser().getId().equals(userId);
 
-                            boolean isMe =
-                                    member.getUser().getId().equals(userId);
-
-                            List<MeetingAvailability> memberAvailabilities =
-                                    availabilityMap.getOrDefault(
-                                            memberId,
-                                            Collections.emptyList()
+                            List<AvailabilityResponse.DateAvailabilityResponse> dateResponses =
+                                    convertAvailabilities(
+                                            availabilityMap.getOrDefault(memberId, List.of())
                                     );
-
-                            List<AvailabilityResponse.DateAvailabilityResponse>
-                                    dateResponses =
-                                    convertAvailabilities(memberAvailabilities);
 
                             return new AvailabilityResponse.ParticipantResponse(
                                     memberId,
-                                    member.getUser().getName(),
+                                    member.getParticipantName(),
                                     isMe,
-                                    member.getIsOwner(),
+                                    Boolean.TRUE.equals(member.getIsOwner()),
                                     dateResponses
                             );
                         })
                         .toList();
 
-        // 7. 현재 로그인 사용자의 일정만 별도로 추출
-        List<AvailabilityResponse.DateAvailabilityResponse>
-                myAvailabilities =
+        // 7. 현재 로그인 사용자의 일정
+        List<AvailabilityResponse.DateAvailabilityResponse> myAvailabilities =
                 convertAvailabilities(
-                        availabilityMap.getOrDefault(
-                                currentMember.getId(),
-                                Collections.emptyList()
-                        )
+                        availabilityMap.getOrDefault(currentMember.getId(), List.of())
                 );
 
-        // 8. 현재 로그인 사용자의 모임장 여부
-        boolean currentUserIsOwner = currentMember.getIsOwner();
+        // 8. 모임장 여부
+        boolean currentUserIsOwner = Boolean.TRUE.equals(currentMember.getIsOwner());
 
-        // 9. 최종 응답
+        // 9. 응답
         return new AvailabilityResponse(
                 participants,
                 myAvailabilities,
@@ -487,35 +567,112 @@ public class MeetingService {
     }
 
     /**
-     * MeetingAvailability 목록을 날짜별로 그룹화
+     * MeetingAvailability 목록을 날짜별로 그룹화하고 날짜/시간 순으로 정렬한다.
      */
-    private List<AvailabilityResponse.DateAvailabilityResponse>
-    convertAvailabilities(List<MeetingAvailability> availabilities) {
+    private List<AvailabilityResponse.DateAvailabilityResponse> convertAvailabilities(
+            List<MeetingAvailability> availabilities) {
 
-        Map<java.time.LocalDate, List<MeetingAvailability>> grouped =
+        Map<LocalDate, List<MeetingAvailability>> grouped =
                 availabilities.stream()
-                        .collect(Collectors.groupingBy(
-                                MeetingAvailability::getDate,
-                                TreeMap::new,
-                                Collectors.toList()
-                        ));
+                        .collect(Collectors.groupingBy(MeetingAvailability::getDate));
 
         return grouped.entrySet().stream()
+                .sorted(Map.Entry.comparingByKey())
                 .map(entry -> {
-
                     List<AvailabilityResponse.TimeRangeResponse> ranges =
                             entry.getValue().stream()
-                                    .map(availability ->
-                                            new AvailabilityResponse.TimeRangeResponse(
-                                                    availability.getStartMinute(),
-                                                    availability.getEndMinute()
-                                            )
-                                    )
+                                    .sorted(Comparator.comparing(
+                                            MeetingAvailability::getStartMinute
+                                    ))
+                                    .map(a -> new AvailabilityResponse.TimeRangeResponse(
+                                            a.getStartMinute(),
+                                            a.getEndMinute()
+                                    ))
                                     .toList();
 
                     return new AvailabilityResponse.DateAvailabilityResponse(
                             entry.getKey(),
                             ranges
+                    );
+                })
+                .toList();
+    }
+
+    // 모임 참여자별 가능한 일정 조회 (회원/비회원 전체)
+    @Transactional(readOnly = true)
+    public List<MeetingAvailabilityResponse> getAvailability(Long meetingId) {
+
+        // 1. 모임 존재 여부 확인
+        if (!meetingsRepository.existsById(meetingId)) {
+            throw new IllegalArgumentException("존재하지 않는 모임입니다.");
+        }
+
+        // 2. 해당 모임의 전체 참여자 조회
+        List<MeetingMembers> members =
+                meetingMembersRepository.findAllByMeeting_Id(meetingId);
+
+        // 3. 해당 모임의 전체 가능 시간 조회
+        List<MeetingAvailability> availabilities =
+                meetingAvailabilityRepository
+                        .findAllByMeetingMember_Meeting_Id(meetingId);
+
+        // 4. 참여자별 가능 시간 그룹화
+        Map<Long, List<MeetingAvailability>> availabilityMap =
+                availabilities.stream()
+                        .collect(Collectors.groupingBy(
+                                availability ->
+                                        availability.getMeetingMember().getId()
+                        ));
+
+        // 5. 참여자별 응답 생성
+        return members.stream()
+                .map(member -> {
+
+                    // 6. 해당 참여자의 가능 시간 조회
+                    List<MeetingAvailability> memberAvailabilities =
+                            availabilityMap.getOrDefault(
+                                    member.getId(),
+                                    List.of()
+                            );
+
+                    // 7. 날짜별 그룹화
+                    Map<LocalDate, List<MeetingAvailability>> dateMap =
+                            memberAvailabilities.stream()
+                                    .collect(Collectors.groupingBy(
+                                            MeetingAvailability::getDate
+                                    ));
+
+                    // 8. 날짜별 시간 범위 응답 생성
+                    List<MeetingAvailabilityResponse.DateAvailabilityResponse> dates =
+                            dateMap.entrySet().stream()
+                                    .sorted(Map.Entry.comparingByKey())
+                                    .map(entry -> {
+
+                                        List<MeetingAvailabilityResponse.TimeRangeResponse> timeRanges =
+                                                entry.getValue().stream()
+                                                        .sorted(Comparator.comparing(
+                                                                MeetingAvailability::getStartMinute
+                                                        ))
+                                                        .map(availability ->
+                                                                new MeetingAvailabilityResponse.TimeRangeResponse(
+                                                                        availability.getStartMinute(),
+                                                                        availability.getEndMinute()
+                                                                )
+                                                        )
+                                                        .toList();
+
+                                        return new MeetingAvailabilityResponse.DateAvailabilityResponse(
+                                                entry.getKey(),
+                                                timeRanges
+                                        );
+                                    })
+                                    .toList();
+
+                    // 9. 참여자 응답 생성
+                    return new MeetingAvailabilityResponse(
+                            member.getId(),
+                            member.getParticipantName(),
+                            dates
                     );
                 })
                 .toList();
@@ -548,5 +705,151 @@ public class MeetingService {
 
         // 5. 참여자 삭제
         meetingMembersRepository.delete(member);
+    }
+
+    @Transactional(readOnly = true)
+    public CommonAvailabilityResponse getCommonAvailability(Long meetingId) {
+
+        // 1. 모임 존재 여부 확인
+        if (!meetingsRepository.existsById(meetingId)) {
+            throw new IllegalArgumentException("존재하지 않는 모임입니다.");
+        }
+
+        // 2. 모임 참여자 전체 조회
+        List<MeetingMembers> members =
+                meetingMembersRepository.findAllByMeeting_Id(meetingId);
+
+        // 참여자가 없으면 공통 일정 없음
+        if (members.isEmpty()) {
+            return new CommonAvailabilityResponse(meetingId, List.of());
+        }
+
+        // 3. 해당 모임의 전체 가능 일정 조회
+        List<MeetingAvailability> availabilities =
+                meetingAvailabilityRepository
+                        .findAllByMeetingMember_Meeting_Id(meetingId);
+
+        // 가능 일정이 아예 없으면 공통 일정 없음
+        if (availabilities.isEmpty()) {
+            return new CommonAvailabilityResponse(meetingId, List.of());
+        }
+
+        // 4. 참여자별, 날짜별 가능 일정 그룹화
+        Map<Long, Map<LocalDate, List<MeetingAvailability>>> availabilityMap =
+                availabilities.stream()
+                        .collect(Collectors.groupingBy(
+                                a -> a.getMeetingMember().getId(),
+                                Collectors.groupingBy(MeetingAvailability::getDate)
+                        ));
+
+        // 5. 가능 일정이 등록된 날짜 목록
+        List<LocalDate> dates = availabilities.stream()
+                .map(MeetingAvailability::getDate)
+                .distinct()
+                .sorted()
+                .toList();
+
+        List<CommonAvailabilityResponse.DateAvailabilityResponse> commonDates =
+                new ArrayList<>();
+
+        // 6. 날짜별 공통 시간 계산
+        for (LocalDate date : dates) {
+
+            List<CommonAvailabilityResponse.TimeRangeResponse> commonRanges = null;
+
+            // 참여자 한 명씩 공통 시간 계산
+            for (MeetingMembers member : members) {
+
+                List<MeetingAvailability> memberRanges =
+                        availabilityMap
+                                .getOrDefault(member.getId(), Map.of())
+                                .getOrDefault(date, List.of());
+
+                // 해당 날짜에 가능한 시간이 없는 참여자
+                // -> 해당 날짜는 공통 시간이 없음
+                if (memberRanges.isEmpty()) {
+                    commonRanges = new ArrayList<>();
+                    break;
+                }
+
+                // 현재 참여자의 시간을 DTO로 변환 후 정렬
+                List<CommonAvailabilityResponse.TimeRangeResponse> ranges =
+                        memberRanges.stream()
+                                .map(a -> new CommonAvailabilityResponse.TimeRangeResponse(
+                                        a.getStartMinute(),
+                                        a.getEndMinute()
+                                ))
+                                .sorted(Comparator.comparing(
+                                        CommonAvailabilityResponse.TimeRangeResponse
+                                                ::getStartMinute
+                                ))
+                                .toList();
+
+                // 첫 번째 참여자의 일정으로 공통 시간 초기화
+                if (commonRanges == null) {
+                    commonRanges = new ArrayList<>(ranges);
+                    continue;
+                }
+
+                // 기존 공통 시간과 현재 참여자 시간의 교집합 계산
+                List<CommonAvailabilityResponse.TimeRangeResponse> intersections =
+                        new ArrayList<>();
+
+                for (CommonAvailabilityResponse.TimeRangeResponse common : commonRanges) {
+                    for (CommonAvailabilityResponse.TimeRangeResponse range : ranges) {
+
+                        int start = Math.max(
+                                common.getStartMinute(),
+                                range.getStartMinute()
+                        );
+
+                        int end = Math.min(
+                                common.getEndMinute(),
+                                range.getEndMinute()
+                        );
+
+                        // 겹치는 시간 구간만 추가
+                        if (start < end) {
+                            intersections.add(
+                                    new CommonAvailabilityResponse.TimeRangeResponse(
+                                            start,
+                                            end
+                                    )
+                            );
+                        }
+                    }
+                }
+
+                // 다음 참여자와 비교할 공통 시간 갱신
+                commonRanges = intersections;
+
+                // 공통 시간이 더 이상 없으면 계산 중단
+                if (commonRanges.isEmpty()) {
+                    break;
+                }
+            }
+
+            // 7. 공통 시간이 있는 날짜만 응답에 추가
+            if (commonRanges != null && !commonRanges.isEmpty()) {
+
+                // 시작 시간 기준 정렬
+                commonRanges.sort(
+                        Comparator.comparing(
+                                CommonAvailabilityResponse.TimeRangeResponse
+                                        ::getStartMinute
+                        )
+                );
+
+                commonDates.add(
+                        new CommonAvailabilityResponse.DateAvailabilityResponse(
+                                date,
+                                commonRanges
+                        )
+                );
+            }
+        }
+
+        // 8. 공통 일정 반환
+        return new CommonAvailabilityResponse(meetingId, commonDates);
     }
 }

@@ -1,6 +1,10 @@
 export const USE_MOCK_API = false;
 
 import { BACKEND_URL } from "@/config/api";
+import {
+  getParticipantToken,
+  getAllParticipantTokens,
+} from "@/utils/participantToken";
 
 export type Meeting = {
   id: string;
@@ -162,48 +166,113 @@ export async function createMeetingApi(
 // 이를 로그인한 사용자의 모임 목록으로 표시하지 않습니다.
 
 // GET /api/meetings/my
-// 로그인한 사용자가 만든 모임 목록 조회
+// 회원: accessToken 쿠키로 인증
+// 게스트: X-Participant-Token 헤더로 인증
 export async function getMyMeetingsApi(
+    participantToken?: string,
     signal?: AbortSignal,
 ): Promise<Meeting[]> {
+
+  // 회원 또는 게스트의 모임 목록 요청
+  async function requestMeetings(
+      token?: string,
+  ): Promise<Meeting[] | null> {
+
+    const headers: Record<string, string> = {
+      Accept: "application/json",
+    };
+
+    if (token) {
+      headers["X-Participant-Token"] = token;
+    }
+
+    const response = await fetch(
+        `${BACKEND_URL}/api/meetings/my`,
+        {
+          method: "GET",
+          credentials: "include",
+          headers,
+          signal,
+        },
+    );
+
+    // 인증 실패 시 null 반환
+    if (response.status === 401) {
+      return null;
+    }
+
+    const data = await readResponse(response);
+
+    if (!Array.isArray(data)) {
+      throw new Error("모임 목록 응답 형식을 확인해 주세요.");
+    }
+
+    return data.map(parseMeeting);
+  }
+
+  // 1. 로그인 회원의 모임 조회
+  const memberMeetings = await requestMeetings();
+
+  // 2. 저장된 게스트 토큰 조회
+  const savedTokens = await getAllParticipantTokens();
+
+  // 3. 명시적으로 전달된 토큰도 포함
+  const guestTokens = [
+    ...savedTokens.map(({ token }) => token),
+    ...(participantToken ? [participantToken] : []),
+  ];
+
+  // 중복 토큰 제거
+  const uniqueTokens = [...new Set(guestTokens)];
+
+  // 4. 모든 게스트 모임 조회
+  const guestResults = await Promise.all(
+      uniqueTokens.map((token) => requestMeetings(token)),
+  );
+
+  // 5. 회원 + 게스트 모임 합치기
+  const allMeetings = [
+    ...(memberMeetings ?? []),
+    ...guestResults.flatMap((meetings) => meetings ?? []),
+  ];
+
+  // 6. 모임 ID 기준 중복 제거
+  const uniqueMeetings = Array.from(
+      new Map(
+          allMeetings.map((meeting) => [
+            meeting.id,
+            meeting,
+          ]),
+      ).values(),
+  );
+
+  return uniqueMeetings;
+}
+
+
+// GET /api/meetings/{meetingId}
+export async function getMeetingApi(
+    meetingId: string,
+    signal?: AbortSignal,
+): Promise<Meeting> {
+  const id = parseId(meetingId.trim());
+
+  // 해당 모임의 비회원 토큰 조회
+  const participantToken = await getParticipantToken(Number(id));
+
   const response = await fetch(
-      `${BACKEND_URL}/api/meetings/my`,
+      `${BACKEND_URL}/api/meetings/${encodeURIComponent(id)}`,
       {
         method: "GET",
         credentials: "include",
         headers: {
           Accept: "application/json",
+          ...(participantToken
+              ? { "X-Participant-Token": participantToken }
+              : {}),
         },
         signal,
       },
-  );
-
-  const data = await readResponse(response);
-
-  if (!Array.isArray(data)) {
-    throw new Error("모임 목록 응답 형식을 확인해 주세요.");
-  }
-
-  return data.map(parseMeeting);
-}
-
-// GET /api/meetings/{meetingId}
-export async function getMeetingApi(
-  meetingId: string,
-  signal?: AbortSignal,
-): Promise<Meeting> {
-  const id = parseId(meetingId.trim());
-
-  const response = await fetch(
-    `${BACKEND_URL}/api/meetings/${encodeURIComponent(id)}`,
-    {
-      method: "GET",
-      credentials: "include",
-      headers: {
-        Accept: "application/json",
-      },
-      signal,
-    },
   );
 
   const meeting = parseMeeting(await readResponse(response));
@@ -213,4 +282,90 @@ export async function getMeetingApi(
   }
 
   return meeting;
+}
+
+// POST /api/meetings/join
+// 초대 코드로 모임 참여 (로그인 / 비로그인 공통)
+
+export type MeetingJoinResponse = {
+  meetingId: number;
+  memberId: number;
+  guest: boolean;
+  participantName: string | null;
+  participantToken: string | null;
+};
+
+export async function joinMeetingApi(
+    inviteCode: string,
+    participantToken?: string,
+): Promise<MeetingJoinResponse> {
+  const code = inviteCode.trim();
+
+  if (!code) {
+    throw new Error("초대 코드를 입력해 주세요.");
+  }
+
+  let response: Response;
+
+  try {
+    response = await fetch(`${BACKEND_URL}/api/meetings/join`, {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        ...(participantToken
+            ? { "X-Participant-Token": participantToken }
+            : {}),
+      },
+      body: JSON.stringify({
+        inviteCode: code,
+      }),
+    });
+  } catch {
+    throw new Error("서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.");
+  }
+
+  const data = await readResponse(response);
+
+  if (!isRecord(data)) {
+    throw new Error("모임 참여 응답 형식을 확인해 주세요.");
+  }
+
+  const meetingId = data.meetingId;
+  const memberId = data.memberId;
+
+  if (
+      typeof meetingId !== "number" ||
+      !Number.isSafeInteger(meetingId) ||
+      meetingId <= 0
+  ) {
+    throw new Error("모임 ID 응답이 올바르지 않아요.");
+  }
+
+  if (
+      typeof memberId !== "number" ||
+      !Number.isSafeInteger(memberId) ||
+      memberId <= 0
+  ) {
+    throw new Error("참여자 ID 응답이 올바르지 않아요.");
+  }
+
+  if (typeof data.guest !== "boolean") {
+    throw new Error("참여자 유형 응답이 올바르지 않아요.");
+  }
+
+  return {
+    meetingId,
+    memberId,
+    guest: data.guest,
+    participantName:
+        typeof data.participantName === "string"
+            ? data.participantName
+            : null,
+    participantToken:
+        typeof data.participantToken === "string"
+            ? data.participantToken
+            : null,
+  };
 }

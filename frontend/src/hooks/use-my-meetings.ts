@@ -1,5 +1,5 @@
 import { useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import {
   getMeetingApi,
@@ -27,57 +27,67 @@ export function useMyMeetings() {
     error: null,
   });
 
-  const [reloadKey, setReloadKey] = useState(0);
+  const controllerRef = useRef<AbortController | null>(null);
 
-  const reload = useCallback(() => {
-    setReloadKey((value) => value + 1);
-  }, []);
+  // 실제 API 조회 함수
+  const fetchMeetings = useCallback(async () => {
+    // 이전 요청이 진행 중이면 취소
+    controllerRef.current?.abort();
 
-  useFocusEffect(
-    useCallback(() => {
-      const controller = new AbortController();
+    const controller = new AbortController();
+    controllerRef.current = controller;
 
-      setState({
-        meetings: [],
-        loading: true,
-        error: null,
-      });
+    setState((prev) => ({
+      ...prev,
+      loading: true,
+      error: null,
+    }));
 
-      async function loadMeetings() {
-        try {
-          const meetings = await getMyMeetingsApi(controller.signal);
+    try {
+      const meetings = await getMyMeetingsApi(
+          undefined,
+          controller.signal
+      );
 
-          if (controller.signal.aborted) {
-            return;
-          }
-
-          setState({
-            meetings,
-            loading: false,
-            error: null,
-          });
-        } catch (error: unknown) {
-          if (controller.signal.aborted) {
-            return;
-          }
-
-          setState({
-            meetings: [],
-            loading: false,
-            error:
-              error instanceof Error
-                ? error.message
-                : "모임 목록을 불러오지 못했어요.",
-          });
-        }
+      if (controller.signal.aborted) {
+        return;
       }
 
-      void loadMeetings();
+      setState({
+        meetings,
+        loading: false,
+        error: null,
+      });
+    } catch (error: unknown) {
+      if (controller.signal.aborted) {
+        return;
+      }
 
-      return () => {
-        controller.abort();
-      };
-    }, [reloadKey]),
+      setState((prev) => ({
+        ...prev,
+        loading: false,
+        error:
+            error instanceof Error
+                ? error.message
+                : "모임 목록을 불러오지 못했어요.",
+      }));
+    }
+  }, []);
+
+  // 새로고침 버튼에서 직접 호출
+  const reload = useCallback(() => {
+    void fetchMeetings();
+  }, [fetchMeetings]);
+
+  // 홈 화면 진입 / 홈 화면으로 복귀할 때 조회
+  useFocusEffect(
+      useCallback(() => {
+        void fetchMeetings();
+
+        return () => {
+          controllerRef.current?.abort();
+        };
+      }, [fetchMeetings]),
   );
 
   return { ...state, reload };

@@ -13,6 +13,7 @@
 
 ```dotenv
 EXPO_PUBLIC_BASE_URL=<백엔드 서버 주소>
+EXPO_PUBLIC_MAP_PAGE_URL=http://localhost:8081/kakao-picker.html
 ```
 
 ## 실행 방법

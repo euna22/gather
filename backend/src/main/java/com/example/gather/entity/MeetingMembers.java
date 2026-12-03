@@ -71,6 +71,7 @@ public class MeetingMembers {
         MeetingMembers member = new MeetingMembers();
         member.meeting = meeting;
         member.user = user;
+        member.participantName = user.getName();
         member.isOwner = isOwner;
         return member;
     }

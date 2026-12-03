@@ -220,7 +220,7 @@ public class MeetingController {
                             meetingId,
                             member.getId(),
                             false,
-                            null,
+                            member.getParticipantName(),
                             null
                     )
             );

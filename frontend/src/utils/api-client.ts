@@ -9,6 +9,7 @@ export async function apiFetch(
 
   const headers = new Headers(options.headers);
 
+  headers.set("Content-Type", "application/json");
   headers.set("Accept", "application/json");
   headers.set("ngrok-skip-browser-warning", "true");
 

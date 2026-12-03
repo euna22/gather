@@ -541,7 +541,7 @@ public class MeetingService {
 
                             return new AvailabilityResponse.ParticipantResponse(
                                     memberId,
-                                    member.getParticipantName(),
+                                    member.getDisplayName(),
                                     isMe,
                                     Boolean.TRUE.equals(member.getIsOwner()),
                                     dateResponses
@@ -671,7 +671,7 @@ public class MeetingService {
                     // 9. 참여자 응답 생성
                     return new MeetingAvailabilityResponse(
                             member.getId(),
-                            member.getParticipantName(),
+                            member.getDisplayName(),
                             dates
                     );
                 })

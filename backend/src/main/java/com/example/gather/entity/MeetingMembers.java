@@ -111,4 +111,15 @@ public class MeetingMembers {
         this.transferWeight = transferWeight;
         this.costWeight = costWeight;
     }
+
+    // 참여자 표시 이름 반환 (회원 / 비회원 공통)
+    public String getDisplayName() {
+        if (this.user != null
+                && this.user.getName() != null
+                && !this.user.getName().isBlank()) {
+            return this.user.getName();
+        }
+
+        return this.participantName;
+    }
 }

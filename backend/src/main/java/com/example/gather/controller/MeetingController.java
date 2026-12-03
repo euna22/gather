@@ -124,6 +124,7 @@ public class MeetingController {
 
 
     // 참여자 목록 조회
+    @Transactional(readOnly = true)
     @GetMapping("/{meetingId}/members")
     public List<MeetingMemberResponse> getMeetingMembers(
             @PathVariable Long meetingId) {
@@ -143,7 +144,9 @@ public class MeetingController {
                         member.getId(),
                         member.getUser() != null
                                 ? member.getUser().getId() : null,
-                        member.getParticipantName(),
+                        member.getUser() != null
+                                ? member.getUser().getName()
+                                : member.getDisplayName(),
                         Boolean.TRUE.equals(member.getIsOwner()),
                         member.getDepartureName(),
                         member.getLatitude(),

@@ -331,7 +331,8 @@ public class MeetingService {
         );
     }
 
-    // 모임 초대 코드 발급 및 재발급 (모임장 전용)
+
+    // 모임 초대 코드 발급 (모임 참여 회원 공통)
     @Transactional
     public String generateInviteCode(Long meetingId, Long userId) {
 
@@ -340,24 +341,26 @@ public class MeetingService {
                 .orElseThrow(() ->
                         new IllegalArgumentException("존재하지 않는 일정입니다."));
 
-        // 2. 요청자가 모임장인지 확인
-        MeetingMembers member = meetingMembersRepository
+        // 2. 요청자가 해당 모임의 회원 참여자인지 확인
+        meetingMembersRepository
                 .findByMeeting_IdAndUser_Id(meetingId, userId)
                 .orElseThrow(() ->
                         new IllegalArgumentException("해당 모임의 참여자가 아닙니다."));
 
-        if (!Boolean.TRUE.equals(member.getIsOwner())) {
-            throw new IllegalArgumentException("모임장만 초대 코드를 발급할 수 있습니다.");
+        // 3. 이미 초대 코드가 있다면 기존 코드 반환
+        if (meeting.getInviteCode() != null
+                && !meeting.getInviteCode().isBlank()) {
+            return meeting.getInviteCode();
         }
 
-        // 3. 중복되지 않는 초대 코드 생성
+        // 4. 초대 코드가 없는 경우에만 새 코드 생성
         String inviteCode;
 
         do {
             inviteCode = InviteCodeUtil.generateCode();
         } while (meetingsRepository.existsByInviteCode(inviteCode));
 
-        // 4. 초대 코드 저장 (기존 코드가 있으면 재발급)
+        // 5. 초대 코드 저장
         meeting.updateInviteCode(inviteCode);
 
         return inviteCode;

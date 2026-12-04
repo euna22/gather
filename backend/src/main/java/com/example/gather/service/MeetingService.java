@@ -20,6 +20,9 @@ import com.example.gather.dto.CommonAvailabilityResponse;
 import com.example.gather.repository.MeetingDateCandidateRepository;
 import com.example.gather.util.ParticipantTokenUtil;
 import com.example.gather.security.AuthPrincipal;
+import com.example.gather.repository.CommentsRepository;
+import com.example.gather.repository.MeetingPlacesRepository;
+import com.example.gather.repository.MeetingSchedulesRepository;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -39,6 +42,9 @@ public class MeetingService {
     private final MeetingAvailabilityRepository meetingAvailabilityRepository;
     private final MeetingDateVoteRepository meetingDateVoteRepository;
     private final MeetingDateCandidateRepository meetingDateCandidateRepository;
+    private final CommentsRepository commentsRepository;
+    private final MeetingPlacesRepository meetingPlacesRepository;
+    private final MeetingSchedulesRepository meetingSchedulesRepository;
 
     public MeetingService(
             UserRepository userRepository,
@@ -48,7 +54,10 @@ public class MeetingService {
             CandidateRegionsRepository candidateRegionsRepository,
             MeetingAvailabilityRepository meetingAvailabilityRepository,
             MeetingDateVoteRepository meetingDateVoteRepository,
-            MeetingDateCandidateRepository meetingDateCandidateRepository
+            MeetingDateCandidateRepository meetingDateCandidateRepository,
+            CommentsRepository commentsRepository,
+            MeetingPlacesRepository meetingPlacesRepository,
+            MeetingSchedulesRepository meetingSchedulesRepository
     ) {
         this.userRepository = userRepository;
         this.meetingsRepository = meetingsRepository;
@@ -58,6 +67,9 @@ public class MeetingService {
         this.meetingAvailabilityRepository = meetingAvailabilityRepository;
         this.meetingDateVoteRepository = meetingDateVoteRepository;
         this.meetingDateCandidateRepository = meetingDateCandidateRepository;
+        this.commentsRepository = commentsRepository;
+        this.meetingPlacesRepository = meetingPlacesRepository;
+        this.meetingSchedulesRepository = meetingSchedulesRepository;;
     }
 
 
@@ -111,37 +123,52 @@ public class MeetingService {
                 .orElseThrow(() ->
                         new IllegalArgumentException("존재하지 않는 모임입니다."));
 
-        // 2. 삭제 요청자가 해당 모임의 모임장인지 확인
+        // 2. 삭제 요청자가 모임장인지 확인
         MeetingMembers member = meetingMembersRepository
                 .findByMeeting_IdAndUser_Id(meetingId, userId)
                 .orElseThrow(() ->
                         new IllegalArgumentException("해당 모임의 참여자가 아닙니다."));
 
         if (!Boolean.TRUE.equals(member.getIsOwner())) {
-            throw new IllegalArgumentException("모임장만 모임을 삭제할 수 있습니다.");
+            throw new IllegalArgumentException(
+                    "모임장만 모임을 삭제할 수 있습니다."
+            );
         }
 
-        // 3. 연관 데이터 삭제 (자식 테이블부터 삭제)
+        // 3. 확정 지역 연결 해제
+        meeting.clearConfirmedRegion();
 
-        // 3-1. 지역 투표 삭제
+        // DB에 연결 해제 내용을 먼저 반영
+        meetingsRepository.flush();
+
+        // 4. 댓글 삭제
+        commentsRepository.deleteAllByMeeting_Id(meetingId);
+
+        // 5. 지역 투표 삭제
         regionVotesRepository.deleteAllByMeeting_Id(meetingId);
 
-        // 3-2. 후보 지역 삭제
-        candidateRegionsRepository.deleteAllByMeeting_Id(meetingId);
-
-        // 3-3. 날짜 후보 투표 삭제 (추가)
+        // 6. 날짜 후보 투표 삭제
         meetingDateVoteRepository.deleteAllByMeetingId(meetingId);
 
-        // 3-4. 날짜 후보 삭제 (추가)
-        meetingDateCandidateRepository.deleteAllByMeetingId(meetingId);
-
-        // 3-5. 참여자 가능 시간 삭제
+        // 7. 참여자 가능 시간 삭제
         meetingAvailabilityRepository.deleteAllByMeetingId(meetingId);
 
-        // 3-6. 참여자 삭제
+        // 8. 모임 장소 삭제
+        meetingPlacesRepository.deleteAllByMeeting_Id(meetingId);
+
+        // 9. 모임 일정 삭제
+        meetingSchedulesRepository.deleteAllByMeeting_Id(meetingId);
+
+        // 10. 날짜 후보 삭제
+        meetingDateCandidateRepository.deleteAllByMeetingId(meetingId);
+
+        // 11. 참여자 삭제
         meetingMembersRepository.deleteAllByMeeting_Id(meetingId);
 
-        // 4. 모임 본체 삭제
+        // 12. 후보 지역 삭제
+        candidateRegionsRepository.deleteAllByMeeting_Id(meetingId);
+
+        // 13. 모임 본체 삭제
         meetingsRepository.delete(meeting);
     }
 

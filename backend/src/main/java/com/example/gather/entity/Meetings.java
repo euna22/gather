@@ -77,4 +77,8 @@ public class Meetings {
     protected void onCreate() {
         this.created_at = LocalDateTime.now();
     }
+
+    public void clearConfirmedRegion() {
+        this.confirmedRegion = null;
+    }
 }

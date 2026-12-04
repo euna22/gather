@@ -12,4 +12,7 @@ public interface MeetingSchedulesRepository extends JpaRepository<MeetingSchedul
     boolean existsByMeeting_Id(Long meetingId);
 
     void deleteByMeeting_Id(Long meetingId);
+
+    // 특정 모임의 일정 전체 삭제
+    void deleteAllByMeeting_Id(Long meetingId);
 }

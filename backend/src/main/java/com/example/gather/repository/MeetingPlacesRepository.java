@@ -29,6 +29,9 @@ public interface MeetingPlacesRepository
             Long placeId
     );
 
+    // 특정 모임의 장소 전체 삭제
+    void deleteAllByMeeting_Id(Long meetingId);
+
     @Modifying(flushAutomatically = true)
     @Query("""
             update MeetingPlaces mp

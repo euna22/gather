@@ -2,6 +2,7 @@ package com.example.gather.security;
 
 import com.example.gather.repository.MeetingMembersRepository;      // 추가
 import com.example.gather.util.ParticipantTokenUtil;
+import com.example.gather.repository.UserRepository;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -27,7 +28,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtTokenProvider jwtTokenProvider;
     private final MeetingMembersRepository meetingMembersRepository;
-
+    private final UserRepository userRepository;
     @Override
     protected void doFilterInternal(
             HttpServletRequest request,
@@ -69,8 +70,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             Long userId = Long.valueOf(
                     jwtTokenProvider.getUserId(jwtToken));
 
-            principal = AuthPrincipal.user(userId);
-            role = "ROLE_USER";
+            // 실제 회원이고 탈퇴하지 않은 경우에만 인증
+            if (userRepository.existsByIdAndWithdrawnFalse(userId)) {
+
+                principal = AuthPrincipal.user(userId);
+                role = "ROLE_USER";
+            }
 
         } else if (participantToken != null && !participantToken.isBlank()) {
 

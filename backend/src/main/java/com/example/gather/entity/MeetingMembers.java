@@ -112,4 +112,11 @@ public class MeetingMembers {
         this.transferWeight = transferWeight;
         this.costWeight = costWeight;
     }
+
+    // 회원 탈퇴 시 참여자 정보 익명화
+    public void anonymizeMember() {
+        this.user = null;
+        this.participantName = "탈퇴한 회원";
+        this.participantToken = null;
+    }
 }

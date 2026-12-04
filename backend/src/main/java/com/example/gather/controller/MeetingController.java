@@ -576,7 +576,7 @@ public class MeetingController {
         // 2. 비회원은 초대 코드 발급 불가
         if (principal.isGuest()) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                    .body("모임장만 초대 코드를 발급할 수 있습니다.");
+                    .body("회원만 초대 코드를 발급할 수 있습니다.");
         }
 
         // 3. 회원인지 확인

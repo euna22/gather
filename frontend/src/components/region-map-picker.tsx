@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
-  ActivityIndicator,
+  Platform,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { WebView } from "react-native-webview";
@@ -12,9 +13,8 @@ import {
   type RegionMapPickerProps,
 } from "@/utils/map-selection";
 
-function getPageUrl(): string | null {
-  const value =
-    process.env.EXPO_PUBLIC_MAP_PAGE_URL?.trim();
+function getMapPage(): URL | null {
+  const value = process.env.EXPO_PUBLIC_MAP_PAGE_URL?.trim();
 
   if (!value) return null;
 
@@ -22,125 +22,188 @@ function getPageUrl(): string | null {
     const url = new URL(value);
 
     if (
-      !["http:", "https:"].includes(url.protocol) ||
+      !["https:", "http:"].includes(url.protocol) ||
       url.username ||
       url.password
     ) {
       return null;
     }
 
-    return url.toString();
+    return url;
   } catch {
     return null;
   }
 }
 
+const page = getMapPage();
+
+function isMapPage(value: string): boolean {
+  if (!page) return false;
+
+  try {
+    const url = new URL(value);
+
+    return (
+      url.origin === page.origin &&
+      url.pathname === page.pathname &&
+      url.search === page.search
+    );
+  } catch {
+    return false;
+  }
+}
+
+// 앱 안에서 지도와 목록이 차지하는 높이를 조절해
+// ‘이 위치 선택’ 버튼이 목록 아래에 보이도록 합니다.
+const mobileLayout = `
+  (() => {
+    const mapElement = document.getElementById("map");
+
+    if (!mapElement || document.getElementById("gather-mobile-layout")) {
+      return;
+    }
+
+    const style = document.createElement("style");
+    style.id = "gather-mobile-layout";
+
+    style.textContent = [
+      "html, body { height: 100%; margin: 0; }",
+      "body { display: flex; flex-direction: column; box-sizing: border-box; padding: 10px; }",
+      "#search-form, #confirm { flex: 0 0 auto; }",
+      "#status { min-height: 0; max-height: 38px; margin: 6px 0; overflow-y: auto; }",
+      "#map { flex: 1 1 0; min-height: 0; }",
+      "#results { flex: 0 0 30%; max-height: none; min-height: 0; overflow-y: auto; margin-top: 6px; }",
+      "#results:empty { display: none; }",
+      "#confirm { min-height: 44px; margin-top: 6px; }"
+    ].join(" ");
+
+    document.head.appendChild(style);
+
+    const form = document.getElementById("search-form");
+    const query = document.getElementById("query");
+
+    if (form && query) {
+      form.addEventListener("submit", () => query.blur());
+    }
+
+    if (typeof ResizeObserver === "function") {
+      new ResizeObserver(() => {
+        if (
+          typeof map !== "undefined" &&
+          map &&
+          typeof map.relayout === "function"
+        ) {
+          map.relayout();
+        }
+      }).observe(mapElement);
+    }
+  })();
+
+  true;
+`;
+
 export default function RegionMapPicker({
   onSelect,
 }: RegionMapPickerProps) {
+  const { height } = useWindowDimensions();
+  const pageVerified = useRef(false);
   const [error, setError] = useState("");
-  const pageUrl = getPageUrl();
 
-  if (!pageUrl) {
+  if (!page) {
     return (
       <Text style={styles.error}>
-        모바일 지도 주소가 없어요. .env.local의
-        EXPO_PUBLIC_MAP_PAGE_URL을 설정해 주세요.
+        앱의 지도 주소를 확인해 주세요.
       </Text>
     );
   }
 
-  const expected = new URL(pageUrl);
-
-  function isMapPage(value: string): boolean {
-    try {
-      const url = new URL(value);
-      return (
-        url.origin === expected.origin &&
-        url.pathname === expected.pathname &&
-        url.search === expected.search
-      );
-    } catch {
-      return false;
-    }
-  }
+  const origin = page.origin;
+  const frameHeight = Math.max(
+    320,
+    Math.min(460, Math.round(height * 0.65)),
+  );
 
   return (
     <View>
+      <View style={[styles.frame, { height: frameHeight }]}>
+        <WebView
+          source={{ uri: page.href }}
+          originWhitelist={[origin]}
+          javaScriptEnabled
+          domStorageEnabled
+          startInLoadingState
+          nestedScrollEnabled
+          setSupportMultipleWindows={false}
+          injectedJavaScript={mobileLayout}
+          onShouldStartLoadWithRequest={({ url }) =>
+            url === "about:blank" || isMapPage(url)
+          }
+          onLoadStart={() => {
+            pageVerified.current = false;
+            setError("");
+          }}
+          onLoad={({ nativeEvent }) => {
+            pageVerified.current = isMapPage(nativeEvent.url);
+          }}
+          onMessage={({ nativeEvent }) => {
+            const { url, data } = nativeEvent;
+
+            const androidOriginOnly =
+              Platform.OS === "android" &&
+              (url === origin || url === origin + "/");
+
+            if (
+              !pageVerified.current ||
+              (!isMapPage(url) && !androidOriginOnly)
+            ) {
+              setError("지도 주소를 확인하지 못했어요. 지도를 다시 열어 주세요.");
+              return;
+            }
+
+            const selected = readMapSelection(data);
+
+            if (!selected) {
+              setError("장소 정보를 읽지 못했어요. 다른 검색 결과를 선택해 주세요.");
+              return;
+            }
+
+            setError("");
+            onSelect(selected);
+          }}
+          onError={() => {
+            pageVerified.current = false;
+            setError("지도 페이지를 열지 못했어요.");
+          }}
+          onHttpError={({ nativeEvent }) => {
+            if (isMapPage(nativeEvent.url)) {
+              setError(
+                `지도 페이지 요청에 실패했어요. (${nativeEvent.statusCode})`,
+              );
+            }
+          }}
+        />
+      </View>
+
       {!!error && (
         <Text accessibilityRole="alert" style={styles.error}>
           {error}
         </Text>
       )}
-
-      <View style={styles.frame}>
-        <WebView
-          source={{ uri: pageUrl }}
-          style={styles.webview}
-          javaScriptEnabled
-          domStorageEnabled
-          startInLoadingState
-          setSupportMultipleWindows={false}
-          originWhitelist={[expected.origin]}
-          onShouldStartLoadWithRequest={(request) =>
-            request.url === "about:blank" ||
-            isMapPage(request.url)
-          }
-          onMessage={(event) => {
-            if (!isMapPage(event.nativeEvent.url)) return;
-
-            const selected = readMapSelection(
-              event.nativeEvent.data,
-            );
-
-            if (selected) onSelect(selected);
-          }}
-          onError={() =>
-            setError(
-              "지도 페이지에 연결하지 못했어요. 웹 서버 실행 상태와 지도 주소를 확인해 주세요.",
-            )
-          }
-          onHttpError={(event) => {
-            setError(
-              `지도 페이지 요청 실패 (${event.nativeEvent.statusCode})`,
-            );
-          }}
-          renderLoading={() => (
-            <View style={styles.loading}>
-              <ActivityIndicator color="#124E46" />
-            </View>
-          )}
-        />
-      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   frame: {
-    height: 610,
-    overflow: "hidden",
+    marginTop: 12,
     borderRadius: 14,
-    marginTop: 12,
-  },
-  webview: {
-    flex: 1,
+    overflow: "hidden",
     backgroundColor: "#F0FAF6",
   },
-    loading: {
-    position: "absolute",
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#F0FAF6",
-    },
   error: {
-    marginTop: 12,
+    marginTop: 8,
     color: "#A43737",
     fontSize: 13,
-    lineHeight: 21,
+    lineHeight: 20,
   },
 });

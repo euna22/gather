@@ -8,6 +8,7 @@ import { useCallback, useRef, useState } from "react";
 import type { ComponentProps } from "react";
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -399,7 +400,7 @@ function MemberRecommendation({
 
             {mapOpen ? (
               <View
-                style={styles.map}
+                style={Platform.OS === "web" ? styles.map : { marginTop: 4 }}
                 pointerEvents={disabled ? "none" : "auto"}
               >
                 <RegionMapPicker

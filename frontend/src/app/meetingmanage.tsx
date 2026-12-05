@@ -12,10 +12,9 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { useCurrentUser } from "@/hooks/use-current-user";
 import { deleteMeetingApi } from "@/api/meeting-delete";
 import { useMeeting, useMyMeetings } from "@/hooks/use-my-meetings";
-import { useSchedule } from "@/stores/availability-store";
-import { clock } from "@/utils/availability";
 import { apiFetch } from "@/utils/api-client";
 
 type IconName = ComponentProps<typeof Ionicons>["name"];
@@ -45,7 +44,7 @@ const features: Feature[] = [
     title: "날짜·시간 조율",
     description: "가능한 날짜와 시간을 입력하고 함께 조율해요.",
     icon: "calendar-outline",
-    status: "UI 테스트",
+    status: "시간 조율",
     action: "time",
   },
   {
@@ -63,10 +62,10 @@ const features: Feature[] = [
     action: "vote",
   },
   {
-    title: "모임 일정 확정",
-    description: "관심 장소를 공유하고 일정을 확정지어요.",
+    title: "모임 장소 공유",
+    description: "관심 장소를 공유해요.",
     icon: "storefront-outline",
-    status: "일정 확정",
+    status: "장소 공유",
     action: "places",
   },
 ];
@@ -84,15 +83,15 @@ function getActionText(action: FeatureAction): string {
   }
 }
 
-type MemberCountState =
+type MemberSummaryState =
   | { status: "loading" }
-  | { status: "ready"; count: number }
+  | { status: "ready"; count: number; ownerId: number | null }
   | { status: "error" };
 
-function useMeetingMemberCount(meetingId: string | undefined) {
+function useMeetingMemberSummary(meetingId: string | undefined) {
   const [result, setResult] = useState<{
     meetingId: string;
-    state: MemberCountState;
+    state: MemberSummaryState;
   } | null>(null);
 
   useFocusEffect(
@@ -113,7 +112,16 @@ function useMeetingMemberCount(meetingId: string | undefined) {
           if (!Array.isArray(members)) throw new Error();
 
           if (!controller.signal.aborted) {
-            setResult({ meetingId: id, state: { status: "ready", count: members.length } });
+            const owners = members.filter((member) => member?.isOwner === true);
+            const ownerId = owners.length === 1 ? owners[0].userId : null;
+            setResult({
+              meetingId: id,
+              state: {
+                status: "ready",
+                count: members.length,
+                ownerId: Number.isSafeInteger(ownerId) && ownerId > 0 ? ownerId : null,
+              },
+            });
           }
         } catch {
           if (!controller.signal.aborted) {
@@ -123,7 +131,10 @@ function useMeetingMemberCount(meetingId: string | undefined) {
       }
 
       void load(meetingId);
-      return () => controller.abort();
+      return () => {
+        controller.abort();
+        setResult(null);
+      };
     }, [meetingId]),
   );
 
@@ -145,16 +156,28 @@ export default function MeetingManageScreen() {
 
   const { meeting, loading, error, reload } =
     useMeeting(meetingId);
-  const members = useMeetingMemberCount(meeting?.id === meetingId ? meetingId : undefined);
+  const members = useMeetingMemberSummary(meeting?.id === meetingId ? meetingId : undefined);
   const participantCount = members.status === "ready" ? members.count : null;
 
-  const { meetings: ownedMeetings, loading: ownershipLoading, error: ownershipError } =
+  const { meetings: myMeetings, loading: listLoading, error: listError } =
     useMyMeetings();
-  const canDelete = Boolean(
-    meeting && meeting.id === meetingId && !ownershipLoading && !ownershipError &&
-      ownedMeetings.some((owned) => owned.id === meeting.id),
+  const canInvite = Boolean(
+    meeting && meeting.id === meetingId && !listLoading && !listError &&
+      myMeetings.some((owned) => owned.id === meeting.id),
   );
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const { user, loading: userLoading, error: userError } = useCurrentUser();
+  const userId = user?.userId;
+  const canDelete = Boolean(
+    meeting && meeting.id === meetingId && !loading && !error &&
+    !userLoading && !userError && userId != null &&
+    members.status === "ready" && members.ownerId === userId,
+  );
+
+  useEffect(() => {
+    setConfirmOpen(false);
+  }, [meetingId, userId, canDelete]);
+
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const deleteLock = useRef(false);
@@ -355,37 +378,6 @@ export default function MeetingManageScreen() {
               </Text>
             </View>
 
-            <View style={styles.summaryCard}>
-              <DateTimeSummary
-                meetingId={meeting.id}
-                onPress={openTime}
-              />
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="만남 지역 관리 열기"
-                onPress={openRegion}
-                style={styles.summaryRow}
-              >
-                <IconBox name="map-outline" />
-
-                <View style={styles.summaryText}>
-                  <Text style={styles.summaryTitle}>
-                    만남 지역 관리
-                  </Text>
-                  <Text style={styles.summaryDescription}>
-                    후보 확인 및 지역 추천
-                  </Text>
-                </View>
-
-                <Ionicons
-                  name="chevron-forward"
-                  size={18}
-                  color={COLORS.primary}
-                />
-              </Pressable>
-            </View>
-
             <Text style={styles.sectionLabel}>
               순서 없이 선택
             </Text>
@@ -445,7 +437,7 @@ export default function MeetingManageScreen() {
               ),
             )}
 
-            {canDelete && (
+            {canInvite && (
               <Pressable
                 accessibilityRole="button"
                 style={styles.inviteButton}
@@ -513,58 +505,6 @@ export default function MeetingManageScreen() {
         </View>
       </Modal>
     </SafeAreaView>
-  );
-}
-
-// 기존 날짜·시간 조율 테스트 데이터 표시를 유지합니다.
-function DateTimeSummary({
-  meetingId,
-  onPress,
-}: {
-  meetingId: string;
-  onPress: () => void;
-}) {
-  const schedule = useSchedule(meetingId);
-  const confirmed = schedule.confirmed;
-
-  const description = confirmed
-    ? `${confirmed.date} · ${clock(confirmed.start)}~${clock(
-        confirmed.end,
-      )}`
-    : "가능한 날짜와 시간을 입력해 주세요.";
-
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="날짜·시간 조율 열기"
-      onPress={onPress}
-      style={[styles.summaryRow, styles.divider]}
-    >
-      <IconBox name="calendar-outline" />
-
-      <View style={styles.summaryText}>
-        <Text style={styles.summaryTitle}>
-          {confirmed
-            ? "날짜·시간 · 테스트 확정"
-            : "날짜·시간"}
-        </Text>
-
-        <Text
-          style={[
-            styles.summaryDescription,
-            confirmed && styles.confirmedText,
-          ]}
-        >
-          {description}
-        </Text>
-      </View>
-
-      <Ionicons
-        name="chevron-forward"
-        size={18}
-        color={COLORS.primary}
-      />
-    </Pressable>
   );
 }
 
@@ -691,52 +631,10 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: COLORS.text,
   },
-  participantText: {
+  participantText: { 
     marginTop: 6,
     fontSize: 13,
     lineHeight: 20,
-    color: COLORS.secondaryText,
-  },
-  summaryCard: {
-    paddingHorizontal: 16,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.white,
-  },
-  summaryRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    paddingVertical: 16,
-  },
-  divider: {
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-  },
-  summaryText: {
-    flex: 1,
-  },
-  summaryTitle: {
-    fontSize: 14,
-    lineHeight: 21,
-    fontWeight: "700",
-    color: COLORS.text,
-  },
-  summaryDescription: {
-    marginTop: 4,
-    fontSize: 12,
-    lineHeight: 19,
-    color: COLORS.secondaryText,
-  },
-  confirmedText: {
-    fontWeight: "700",
-    color: COLORS.primary,
-  },
-  testNotice: {
-    marginTop: 5,
-    fontSize: 10,
-    lineHeight: 16,
     color: COLORS.secondaryText,
   },
   iconBox: {
@@ -748,7 +646,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.mint,
   },
   sectionLabel: {
-    marginTop: 28,
+    marginTop: 5,
     fontSize: 15,
     lineHeight: 22,
     fontWeight: "700",

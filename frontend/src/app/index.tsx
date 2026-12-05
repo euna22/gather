@@ -1,9 +1,9 @@
-import Ionicons from "@expo/vector-icons/Ionicons";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import { Pressable, StyleSheet, Platform, Alert } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import * as WebBrowser from "expo-web-browser";
+import { Alert, Platform, Pressable, StyleSheet } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
 import { BACKEND_URL } from "@/config/api";
@@ -12,62 +12,41 @@ import { saveToken } from "@/utils/token";
 export default function LoginScreen() {
   const router = useRouter();
 
-  const handleSocialLogin = async (
-    provider: "google" | "kakao"
-  ) => {
+  async function handleSocialLogin(provider: "google" | "kakao") {
+    if (Platform.OS === "web") {
+      window.location.href = `${BACKEND_URL}/oauth2/authorization/${provider}`;
+      return;
+    }
+
+    const loginUrl = `${BACKEND_URL}/api/auth/mobile/${provider}`;
+    const callbackUrl = "gather://login-callback";
+
     try {
-      // 웹에서는 기존 로그인 방식 유지
-      if(Platform.OS === "web") {
-        window.location.href = `${BACKEND_URL}/oauth2/authorization/${provider}`;
-        return;
-      }
-
-      // 앱에서는 앱 전용 OAuth 시작 주소 사용
-      const authUrl = `${BACKEND_URL}/api/auth/mobile/${provider}`;
-
-      // OAuth 성공 후 앱으로 돌아올 주소
-      const redirectUrl = "gather://login-callback";
-
       const result = await WebBrowser.openAuthSessionAsync(
-        authUrl,
-        redirectUrl
+        loginUrl,
+        callbackUrl,
       );
 
-      if(result.type !== "success" || !result.url) {
+      if (result.type !== "success") {
         return;
       }
 
-      // 딥링크 URL에서 JWT 추출
-      const callbackUrl = new URL(result.url);
-      const params = new URLSearchParams(
-        callbackUrl.hash.startsWith("#")
-          ? callbackUrl.hash.substring(1)
-          : callbackUrl.hash
-      );
+      const token = result.url.match(/#accessToken=([\w.-]+)$/)?.[1];
 
-      const accessToken = params.get("accessToken");
-
-      if(!accessToken) {
-        throw new Error("로그인 토큰을 받지 못했습니다.");
+      if (!result.url.startsWith(`${callbackUrl}#`) || !token) {
+        Alert.alert("로그인 정보를 받지 못했어요", "다시 로그인해 주세요.");
+        return;
       }
 
-      // JWT를 기기에 저장
-      await saveToken(accessToken);
-
-      // 로그인 완료 후 홈으로 이동
+      await saveToken(token);
       router.replace("/home");
-
-    } catch(error) {
-      console.error("소셜 로그인 오류:", error);
-
+    } catch {
       Alert.alert(
-        "로그인 실패",
-        error instanceof Error
-          ? error.message
-          : "로그인 중 오류가 발생했습니다."
+        "로그인을 완료하지 못했어요",
+        "잠시 후 다시 시도해 주세요.",
       );
     }
-  };
+  }
 
   return (
     <ThemedView style={styles.container}>
@@ -94,7 +73,7 @@ export default function LoginScreen() {
         <ThemedView style={styles.buttonSection}>
           <Pressable
             accessibilityRole="button"
-            onPress={() => handleSocialLogin("google")}
+            onPress={() => void handleSocialLogin("google")}
             style={[styles.button, styles.googleButton]}
           >
             <Image
@@ -107,7 +86,7 @@ export default function LoginScreen() {
 
           <Pressable
             accessibilityRole="button"
-            onPress={() => handleSocialLogin("kakao")}
+            onPress={() => void handleSocialLogin("kakao")}
             style={[styles.button, styles.kakaoButton]}
           >
             <Image
@@ -116,17 +95,6 @@ export default function LoginScreen() {
               contentFit="contain"
             />
             <ThemedText style={styles.buttonText}>카카오로 계속하기</ThemedText>
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => router.push({ pathname: "/joinmeeting", params: { mode: "guest" } })}
-            style={[styles.button, styles.inviteButton]}
-          >
-            <Ionicons name="link-outline" size={20} color="#124E46" />
-            <ThemedText style={[styles.buttonText, styles.inviteText]}>
-              초대코드로 참여
-            </ThemedText>
           </Pressable>
         </ThemedView>
       </SafeAreaView>
@@ -206,16 +174,9 @@ const styles = StyleSheet.create({
     backgroundColor: "#FEE500",
     marginTop: 10,
   },
-  inviteButton: {
-    backgroundColor: "#DDF5ED",
-    marginTop: 10,
-  },
   buttonText: {
     color: "#19221E",
     fontSize: 16,
     fontWeight: "700",
-  },
-  inviteText: {
-    color: "#124E46",
   },
 });

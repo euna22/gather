@@ -514,7 +514,7 @@ public class MeetingController {
     }
 
     // 모임 나가기
-    @DeleteMapping("/{meetingId}/leave")
+    @DeleteMapping("/{meetingId}/members/me")
     public ResponseEntity<?> leaveMeeting(
             @PathVariable Long meetingId,
             @AuthenticationPrincipal AuthPrincipal principal

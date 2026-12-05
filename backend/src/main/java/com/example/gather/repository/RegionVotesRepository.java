@@ -20,4 +20,6 @@ public interface RegionVotesRepository extends JpaRepository<RegionVotes, Long> 
 
     // 모임 삭제 시 해당 모임의 투표 기록 삭제
     void deleteAllByMeeting_Id(Long meetingId);
+
+    void deleteByMeeting_IdAndUser_Id(Long meetingId, Long userId);
 }

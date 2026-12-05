@@ -733,6 +733,13 @@ public class MeetingService {
         meetingDateVoteRepository
                 .deleteAllByMeetingMember_Id(member.getId());
 
+        if (member.getUser() != null) {
+            regionVotesRepository.deleteByMeeting_IdAndUser_Id(
+                    meetingId,
+                    member.getUser().getId()
+            );
+        }
+
         // 5. 참여자 삭제
         meetingMembersRepository.delete(member);
     }

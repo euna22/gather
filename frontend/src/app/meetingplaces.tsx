@@ -948,16 +948,6 @@ function PlacesContent({
                   )}
                 </>
               )}
-              <Button title="모임 일정 확정" disabled />
-              <Text style={s.description}>
-                {hasConfirmedPlan
-                  ? "현재 모임을 최종 확정할 수 없어요."
-                  : region.status === "error" || dateTime.status === "error"
-                    ? "만남 지역과 날짜·시간을 다시 불러와 주세요."
-                    : region.status === "loading" || dateTime.status === "loading"
-                      ? "만남 지역과 날짜·시간의 확정 여부를 확인하고 있어요."
-                      : "만남 지역과 날짜·시간을 모두 확정해 주세요."}
-              </Text>
             </>
           )}
 

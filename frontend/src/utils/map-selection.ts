@@ -53,4 +53,4 @@ export function readMapSelection(
   } catch {
     return null;
   }
-}
+} 

@@ -14,6 +14,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useCurrentUser } from "@/hooks/use-current-user";
 
+import { removeToken } from "@/utils/token";
 import { apiFetch } from "@/utils/api-client";
 
 const COLORS = {
@@ -31,13 +32,16 @@ export default function ProfileScreen() {
   const router = useRouter();
   const { user, loading, error } = useCurrentUser();
 
-  const [logoutConfirmVisible, setLogoutConfirmVisible] =
-    useState(false);
-  const [loggingOut, setLoggingOut] = useState(false);
-  const [logoutError, setLogoutError] = useState<string | null>(null);
-
-  // 연속 클릭으로 같은 요청이 중복 전송되는 것을 방지
-  const logoutLock = useRef(false);
+  const [action, setAction] = useState<"logout" | "withdraw" | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [cleanupPending, setCleanupPending] = useState(false);
+  const actionLock = useRef(false);
+  const serverDone = useRef(false);
+  const confirmedAccount = useRef<number | undefined>(undefined);
+  const withdrawing = action === "withdraw";
+  const label = withdrawing ? "회원 탈퇴" : "로그아웃";
+  const canWithdraw = !loading && !error && user?.userId != null;
 
   let displayName = user?.name?.trim() || "이름 미등록";
 
@@ -48,7 +52,7 @@ export default function ProfileScreen() {
   }
 
   function goBack() {
-    if (logoutLock.current) return;
+    if (actionLock.current) return;
 
     if (router.canGoBack()) {
       router.back();
@@ -57,44 +61,68 @@ export default function ProfileScreen() {
     }
   }
 
-  function openLogoutConfirm() {
-    if (logoutLock.current) return;
+  function openConfirm(next: "logout" | "withdraw") {
+    if (actionLock.current || serverDone.current) return;
+    if (next === "withdraw" && !canWithdraw) return;
 
-    setLogoutError(null);
-    setLogoutConfirmVisible(true);
+    confirmedAccount.current = user?.userId;
+    setActionError(null);
+    setAction(next);
   }
 
-  function closeLogoutConfirm() {
-    if (logoutLock.current) return;
-
-    setLogoutConfirmVisible(false);
-    setLogoutError(null);
+  function closeConfirm() {
+    if (actionLock.current || serverDone.current) return;
+    setAction(null);
+    setActionError(null);
   }
 
-  async function handleLogout() {
-    if (logoutLock.current) return;
+  async function submitAction() {
+    if (!action || actionLock.current) return;
 
-    logoutLock.current = true;
-    setLoggingOut(true);
-    setLogoutError(null);
+    actionLock.current = true;
+    setBusy(true);
+    setActionError(null);
 
     try {
-      const response = await apiFetch(`/api/auth/logout`, {
-        method: "POST",
-      });
+      if (!serverDone.current) {
+        if (withdrawing && (!canWithdraw || confirmedAccount.current !== user?.userId)) {
+          setActionError("취소한 뒤 로그인한 계정을 다시 확인해 주세요.");
+          return;
+        }
 
-      // 기존 로그아웃 API의 성공 응답 기준 유지
-      if (response.status !== 204) {
-        throw new Error(`로그아웃 실패 (${response.status})`);
+        const response = withdrawing
+          ? await apiFetch("/api/users/me", { method: "DELETE" })
+          : await apiFetch("/api/auth/logout", { method: "POST" });
+
+        if (response.status !== 204) {
+          const body = await response.json().catch(() => null);
+          const reason = [body?.detail, body?.message].find(
+            (value) => typeof value === "string" && value.trim() && value.length <= 300,
+          );
+          const fallback = response.status === 401
+            ? "로그인 상태를 다시 확인해 주세요."
+            : response.status === 403
+              ? "요청을 처리할 권한이 없어요."
+              : `${label} 완료를 확인하지 못했어요. (${response.status})`;
+          setActionError(reason?.trim() || fallback);
+          return;
+        }
+
+        serverDone.current = true;
+        setCleanupPending(true);
       }
 
-      setLogoutConfirmVisible(false);
+      // 서버에서 처리한 뒤에는 기기의 로그인 정보 정리만 재시도합니다.
+      await removeToken();
       router.replace("/");
+      setAction(null);
     } catch {
-      setLogoutError("로그아웃하지 못했어요. 다시 시도해 주세요.");
+      setActionError(serverDone.current
+        ? "기기의 로그인 정보를 정리하고 로그인 화면으로 이동하려면 다시 시도해 주세요."
+        : "서버 응답을 받지 못했어요. 다시 요청하기 전에 계정 상태를 확인해 주세요.");
     } finally {
-      logoutLock.current = false;
-      setLoggingOut(false);
+      actionLock.current = false;
+      setBusy(false);
     }
   }
 
@@ -110,7 +138,7 @@ export default function ProfileScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="뒤로 가기"
-            disabled={loggingOut}
+            disabled={busy}
             onPress={goBack}
             style={({ pressed }) => [
               styles.backButton,
@@ -154,11 +182,11 @@ export default function ProfileScreen() {
             accessibilityRole="button"
             accessibilityLabel="로그아웃"
             accessibilityState={{
-              disabled: loggingOut,
-              busy: loggingOut,
+              disabled: busy,
+              busy: busy,
             }}
-            disabled={loggingOut}
-            onPress={openLogoutConfirm}
+            disabled={busy}
+            onPress={() => openConfirm("logout")}
             style={({ pressed }) => [
               styles.accountRow,
               styles.divider,
@@ -173,7 +201,7 @@ export default function ProfileScreen() {
               />
 
               <Text style={styles.accountText}>
-                {loggingOut ? "로그아웃 중..." : "로그아웃"}
+                {busy && !withdrawing ? "로그아웃 중..." : "로그아웃"}
               </Text>
             </View>
 
@@ -184,41 +212,33 @@ export default function ProfileScreen() {
             />
           </Pressable>
 
-          {/* 회원 탈퇴 API 연결 전까지 비활성화 */}
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="회원 탈퇴, 준비 중"
-            accessibilityState={{ disabled: true }}
-            disabled
-            style={styles.accountRow}
+            accessibilityLabel="회원 탈퇴"
+            accessibilityState={{ disabled: busy || !canWithdraw }}
+            disabled={busy || !canWithdraw}
+            onPress={() => openConfirm("withdraw")}
+            style={({ pressed }) => [
+              styles.accountRow,
+              !canWithdraw && styles.disabled,
+              pressed && styles.pressed,
+            ]}
           >
             <View style={styles.accountLabel}>
-              <Ionicons
-                name="person-remove-outline"
-                size={21}
-                color={COLORS.secondaryText}
-              />
-
-              <Text
-                style={[styles.accountText, styles.pendingText]}
-              >
-                회원 탈퇴
-              </Text>
+              <Ionicons name="person-remove-outline" size={21} color={COLORS.error} />
+              <Text style={[styles.accountText, { color: COLORS.error }]}>회원 탈퇴</Text>
             </View>
-
-            <View style={styles.pendingBadge}>
-              <Text style={styles.pendingBadgeText}>준비 중</Text>
-            </View>
+            <Ionicons name="chevron-forward" size={20} color={COLORS.secondaryText} />
           </Pressable>
         </View>
       </ScrollView>
 
-      {/* 웹과 앱에서 공통으로 사용하는 로그아웃 확인창 */}
+      {/* 웹과 앱에서 공통으로 사용하는 계정 작업 확인창 */}
       <Modal
-        visible={logoutConfirmVisible}
+        visible={action !== null}
         transparent
         animationType="fade"
-        onRequestClose={closeLogoutConfirm}
+        onRequestClose={closeConfirm}
       >
         <View style={styles.modalOverlay}>
           <View
@@ -227,62 +247,65 @@ export default function ProfileScreen() {
           >
             <View style={styles.modalIcon}>
               <Ionicons
-                name="log-out-outline"
+                name={withdrawing ? "person-remove-outline" : "log-out-outline"}
                 size={28}
                 color={COLORS.primary}
               />
             </View>
 
             <Text style={styles.modalTitle}>
-              로그아웃하시겠어요?
+              {cleanupPending ? `${label} 완료` : withdrawing ? "Gather에서 탈퇴하시겠어요?" : "로그아웃하시겠어요?"}
             </Text>
 
             <Text style={styles.modalDescription}>
-              다시 이용하려면 로그인해 주세요.
+              {cleanupPending ? "서버 처리가 완료됐어요." : withdrawing
+                ? `${displayName}님의 Gather 계정이 삭제됩니다. 계속하시겠어요?`
+                : "다시 이용하려면 로그인해 주세요."}
             </Text>
 
-            {!!logoutError && (
+            {!!actionError && (
               <Text
                 accessibilityRole="alert"
                 style={styles.errorText}
               >
-                {logoutError}
+                {actionError}
               </Text>
             )}
 
             <View style={styles.modalActions}>
-              <Pressable
+              {!cleanupPending && (<Pressable
                 accessibilityRole="button"
-                accessibilityState={{ disabled: loggingOut }}
-                disabled={loggingOut}
-                onPress={closeLogoutConfirm}
+                accessibilityState={{ disabled: busy }}
+                disabled={busy}
+                onPress={closeConfirm}
                 style={({ pressed }) => [
                   styles.modalButton,
                   styles.cancelButton,
-                  loggingOut && styles.disabled,
+                  busy && styles.disabled,
                   pressed && styles.pressed,
                 ]}
               >
                 <Text style={styles.cancelButtonText}>취소</Text>
-              </Pressable>
+              </Pressable>)}
 
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="로그아웃 확인"
+                accessibilityLabel={cleanupPending ? "다시 시도" : `${label} 확인`}
                 accessibilityState={{
-                  disabled: loggingOut,
-                  busy: loggingOut,
+                  disabled: busy,
+                  busy: busy,
                 }}
-                disabled={loggingOut}
-                onPress={() => void handleLogout()}
+                disabled={busy}
+                onPress={() => void submitAction()}
                 style={({ pressed }) => [
                   styles.modalButton,
                   styles.confirmButton,
-                  loggingOut && styles.disabled,
+                  withdrawing && { backgroundColor: COLORS.error },
+                  busy && styles.disabled,
                   pressed && styles.pressed,
                 ]}
               >
-                {loggingOut && (
+                {busy && (
                   <ActivityIndicator
                     size="small"
                     color={COLORS.white}
@@ -290,7 +313,7 @@ export default function ProfileScreen() {
                 )}
 
                 <Text style={styles.confirmButtonText}>
-                  {loggingOut ? "처리 중..." : "로그아웃"}
+                  {busy ? "처리 중..." : cleanupPending ? "다시 시도" : label}
                 </Text>
               </Pressable>
             </View>
@@ -418,22 +441,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
   },
-  pendingText: {
-    color: COLORS.secondaryText,
-  },
-  pendingBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 10,
-    backgroundColor: "#EDF2EF",
-  },
-  pendingBadgeText: {
-    fontSize: 11,
-    lineHeight: 16,
-    color: COLORS.secondaryText,
-  },
-
-  // 로그아웃 확인창
+  // 계정 작업 확인창
   modalOverlay: {
     flex: 1,
     justifyContent: "center",

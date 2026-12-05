@@ -12,6 +12,7 @@ export async function apiFetch(
   headers.set("Content-Type", "application/json");
   headers.set("Accept", "application/json");
   headers.set("ngrok-skip-browser-warning", "true");
+  headers.set("Content-Type", "application/json");
 
   if(accessToken) {
     headers.set("Authorization", `Bearer ${accessToken}`);

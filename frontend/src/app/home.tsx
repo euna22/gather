@@ -224,7 +224,7 @@ export default function HomeScreen() {
               />
             </View>
 
-            <Text style={styles.featureTitle}>새 약속 만들기</Text>
+            <Text style={styles.featureTitle}>새 일정 만들기</Text>
 
             <Text style={styles.featureDescription}>
               친구들과 날짜와{"\n"}만날 지역을 정해요.
@@ -409,7 +409,7 @@ export default function HomeScreen() {
               </Text>
 
               <Text style={styles.statusText}>
-                위의 ‘새 약속 만들기’에서{"\n"}
+                위의 ‘새 일정 만들기’에서{"\n"}
                 첫 약속을 만들어 보세요.
               </Text>
             </View>

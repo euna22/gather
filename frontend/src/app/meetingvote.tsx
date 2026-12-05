@@ -440,7 +440,7 @@ export default function MeetingVoteScreen() {
                 </Text>
                 <Text style={s.description}>
                   {question === "start"
-                    ? "시작하면 후보 목록을 변경할 수 없어요. 현재 API에는 시작 취소 기능이 없어요."
+                    ? "시작하면 후보 목록을 변경할 수 없어요."
                     : "아직 투표하지 않은 참여자가 있어도 종료돼요. 서버가 확정 요청 시점의 단독 최다 득표 후보를 선택하며, 종료 후에는 투표를 바꿀 수 없어요."}
                 </Text>
                 <Pressable

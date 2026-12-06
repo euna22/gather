@@ -1,3 +1,4 @@
+import { apiFetch } from "@/utils/api-client";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useRef, useState } from "react";
@@ -66,6 +67,49 @@ export default function MeetingVoteScreen() {
   const generation = useRef(0);
   const lock = useRef(false);
   const focused = useRef(false);
+
+  const accountId = userLoading || userError ? undefined : user?.userId;
+  const [owner, setOwner] = useState<{
+    meetingId: string;
+    userId: number;
+  } | null>(null);
+  const isOwner = owner !== null &&
+    owner.meetingId === meetingId && owner.userId === accountId;
+
+  useFocusEffect(
+    useCallback(() => {
+      setOwner(null);
+      setQuestion((previous) => previous === "confirm" ? null : previous);
+      if (!meetingId || !accountId || !Number.isSafeInteger(accountId) || accountId <= 0) return;
+
+      const controller = new AbortController();
+      async function checkOwner(id: string, userId: number) {
+        try {
+          const response = await apiFetch(
+            `/api/meetings/${encodeURIComponent(id)}/members`,
+            { signal: controller.signal },
+          );
+          if (!response.ok) return;
+
+          const members: unknown = await response.json();
+          if (controller.signal.aborted || !Array.isArray(members)) return;
+
+          const owners = members.filter((member) => member?.isOwner === true);
+          if (owners.length === 1 && owners[0].userId === userId) {
+            setOwner({ meetingId: id, userId });
+          }
+        } catch {
+          // 권한 조회에 실패하면 확정 버튼을 숨기고 현황 새로고침 때 다시 확인합니다.
+        }
+      }
+
+      void checkOwner(meetingId, accountId);
+      return () => {
+        controller.abort();
+        setOwner(null);
+      };
+    }, [meetingId, accountId, reloadKey]),
+  );
 
   const loadConfirmation = useCallback(
     async (targetMeetingId: string, current: number, signal?: AbortSignal) => {
@@ -166,7 +210,8 @@ export default function MeetingVoteScreen() {
       active.regions.filter((r) => r.voteCount === highest).length > 1,
   );
   const canConfirm = Boolean(
-    active &&
+    isOwner &&
+      active &&
       active.voteStatus === "IN_PROGRESS" &&
       active.totalVotes > 0 &&
       highest > 0 &&
@@ -406,32 +451,36 @@ export default function MeetingVoteScreen() {
                     {busy ? "처리 중..." : "선택한 후보에 투표 / 변경"}
                   </Text>
                 </Pressable>
-                {active.totalVotes === 0 && (
-                  <Text style={s.hint}>
-                    최소 한 표가 있어야 결과를 확정할 수 있어요.
-                  </Text>
+                {isOwner && (
+                  <>
+                    {active.totalVotes === 0 && (
+                      <Text style={s.hint}>
+                        최소 한 표가 있어야 결과를 확정할 수 있어요.
+                      </Text>
+                    )}
+                    {tied && (
+                      <Text style={s.hint}>
+                        최다 득표 후보가 동점이에요. 투표가 바뀌어 단독 1위가 생겨야
+                        확정할 수 있어요.
+                      </Text>
+                    )}
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={disabled || !canConfirm}
+                      onPress={() => setQuestion("confirm")}
+                      style={[
+                        s.secondaryButton,
+                        (disabled || !canConfirm) && s.disabled,
+                      ]}
+                    >
+                      <Text style={s.secondaryText}>투표 종료 및 결과 확정</Text>
+                    </Pressable>
+                  </>
                 )}
-                {tied && (
-                  <Text style={s.hint}>
-                    최다 득표 후보가 동점이에요. 투표가 바뀌어 단독 1위가 생겨야
-                    확정할 수 있어요.
-                  </Text>
-                )}
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={disabled || !canConfirm}
-                  onPress={() => setQuestion("confirm")}
-                  style={[
-                    s.secondaryButton,
-                    (disabled || !canConfirm) && s.disabled,
-                  ]}
-                >
-                  <Text style={s.secondaryText}>투표 종료 및 결과 확정</Text>
-                </Pressable>
               </>
             )}
 
-            {question && (
+            {question && (question === "start" || canConfirm) && (
               <View style={s.confirmedCard}>
                 <Text style={s.sectionTitle}>
                   {question === "start"

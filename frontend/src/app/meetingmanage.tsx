@@ -1,3 +1,5 @@
+import { BACKEND_URL } from "@/config/api";
+import { getParticipantToken, removeParticipantToken } from "@/utils/participantToken";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
@@ -62,7 +64,7 @@ const features: Feature[] = [
     action: "vote",
   },
   {
-    title: "모임 장소 공유",
+    title: "모임 일정 공유",
     description: "관심 장소를 공유해요.",
     icon: "storefront-outline",
     status: "장소 공유",
@@ -85,7 +87,7 @@ function getActionText(action: FeatureAction): string {
 
 type MemberSummaryState =
   | { status: "loading" }
-  | { status: "ready"; count: number; ownerId: number | null }
+  | { status: "ready"; count: number; ownerId: number | null; participantIds: number[] }
   | { status: "error" };
 
 function useMeetingMemberSummary(meetingId: string | undefined) {
@@ -119,6 +121,9 @@ function useMeetingMemberSummary(meetingId: string | undefined) {
               state: {
                 status: "ready",
                 count: members.length,
+                participantIds: members
+                  .filter((member) => member?.isOwner === false && Number.isSafeInteger(member.userId))
+                  .map((member) => member.userId),
                 ownerId: Number.isSafeInteger(ownerId) && ownerId > 0 ? ownerId : null,
               },
             });
@@ -143,6 +148,36 @@ function useMeetingMemberSummary(meetingId: string | undefined) {
     : ({ status: "loading" } as const);
 }
 
+function guestRequest(path: string, token: string, method: "GET" | "DELETE", signal?: AbortSignal) {
+  return fetch(BACKEND_URL + path, {
+    method,
+    signal,
+    credentials: "omit",
+    headers: {
+      Accept: "application/json",
+      "X-Participant-Token": token,
+      "ngrok-skip-browser-warning": "true",
+    },
+  });
+}
+
+async function leaveMeeting(id: string, guestToken: string | null) {
+  const path = `/api/meetings/${encodeURIComponent(id)}/members/me`;
+  const response = guestToken
+    ? await guestRequest(path, guestToken, "DELETE")
+    : await apiFetch(path, { method: "DELETE" });
+
+  if (response.status !== 200) {
+    const message = (await response.text()).trim();
+    throw new Error(message && message.length <= 300 && !message.includes("<")
+      ? message : `모임 나가기에 실패했어요. (${response.status})`);
+  }
+  const result = await response.json().catch(() => null);
+  if (typeof result?.message !== "string") {
+    throw new Error("완료 여부를 확인할 수 없어요. 모임 목록을 다시 확인해 주세요.");
+  }
+}
+
 export default function MeetingManageScreen() {
   const router = useRouter();
 
@@ -165,7 +200,7 @@ export default function MeetingManageScreen() {
     meeting && meeting.id === meetingId && !listLoading && !listError &&
       myMeetings.some((owned) => owned.id === meeting.id),
   );
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmation, setConfirmation] = useState<string | null>(null);
   const { user, loading: userLoading, error: userError } = useCurrentUser();
   const userId = user?.userId;
   const canDelete = Boolean(
@@ -174,13 +209,53 @@ export default function MeetingManageScreen() {
     members.status === "ready" && members.ownerId === userId,
   );
 
-  useEffect(() => {
-    setConfirmOpen(false);
-  }, [meetingId, userId, canDelete]);
+  const ready = Boolean(meeting && meeting.id === meetingId && !loading && !error && !userLoading);
+  const memberCanLeave = ready && !userError && userId != null &&
+    members.status === "ready" && members.ownerId !== null &&
+    members.ownerId !== userId && members.participantIds.includes(userId);
 
-  const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const deleteLock = useRef(false);
+  const guestId = ready && !user ? meetingId : undefined;
+  const [guest, setGuest] = useState<{ id: string; token: string } | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      if (!guestId) return;
+      const controller = new AbortController();
+      async function verifyGuest(id: string) {
+        try {
+          const token = await getParticipantToken(Number(id));
+          if (!token || controller.signal.aborted) return;
+          const response = await guestRequest("/api/meetings/my", token, "GET", controller.signal);
+          if (!response.ok) return;
+          const list = await response.json();
+          if (!controller.signal.aborted && Array.isArray(list) &&
+              list.some((item) => String(item?.meetingId) === id)) {
+            setGuest({ id, token });
+          }
+        } catch {
+          // 참여 여부를 확인할 수 없으면 나가기 버튼을 숨깁니다.
+        }
+      }
+      void verifyGuest(guestId);
+      return () => {
+        controller.abort();
+        setGuest(null);
+      };
+    }, [guestId]),
+  );
+
+  const guestToken = guest && guest.id === guestId ? guest.token : null;
+  const action = canDelete ? "delete" : memberCanLeave || guestToken ? "leave" : null;
+  const actionKey = action ? `${meetingId}:${userId ?? "guest"}:${action}` : null;
+  const confirmOpen = actionKey !== null && confirmation === actionKey;
+  const [left, setLeft] = useState<string | null>(null);
+
+  useEffect(() => {
+    setConfirmation(null);
+  }, [actionKey, guestToken]);
+
+  const [submitting, setSubmitting] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const actionLock = useRef(false);
   const mounted = useRef(false);
 
   useEffect(() => {
@@ -188,31 +263,48 @@ export default function MeetingManageScreen() {
     return () => { mounted.current = false; };
   }, []);
 
-  function closeDelete() {
-    if (deleteLock.current) return;
-    setConfirmOpen(false);
-    setDeleteError(null);
+  function closeConfirm() {
+    if (actionLock.current) return;
+    setConfirmation(null);
+    setActionError(null);
   }
 
-  async function confirmDelete() {
-    if (!meeting || !canDelete || deleteLock.current) return;
-    deleteLock.current = true;
-    setDeleting(true);
-    setDeleteError(null);
+  async function submitAction() {
+    if (!meeting || !confirmOpen || !actionKey || actionLock.current) return;
+    actionLock.current = true;
+    setSubmitting(true);
+    setActionError(null);
 
     try {
-      await deleteMeetingApi(meeting.id);
+      if (action === "delete") {
+        await deleteMeetingApi(meeting.id);
+      } else {
+        if (left !== actionKey) {
+          await leaveMeeting(meeting.id, guestToken);
+          if (mounted.current) setLeft(actionKey);
+        }
+        if (guestToken) {
+          try {
+            const id = Number(meeting.id);
+            if (await getParticipantToken(id) === guestToken) {
+              await removeParticipantToken(id);
+            }
+          } catch {
+            throw new Error("모임에서 나갔어요. 기기의 참여 정보를 정리하려면 다시 시도해 주세요.");
+          }
+        }
+      }
       if (mounted.current) {
-        setConfirmOpen(false);
+        setConfirmation(null);
         router.replace("/home");
       }
     } catch (caught) {
       if (mounted.current) {
-        setDeleteError(caught instanceof Error ? caught.message : "모임을 삭제하지 못했어요.");
+        setActionError(caught instanceof Error ? caught.message : "요청을 완료하지 못했어요.");
       }
     } finally {
-      deleteLock.current = false;
-      if (mounted.current) setDeleting(false);
+      actionLock.current = false;
+      if (mounted.current) setSubmitting(false);
     }
   }
 
@@ -453,16 +545,16 @@ export default function MeetingManageScreen() {
               </Pressable>
             )}
 
-            {canDelete && (
+            {action && (
               <Pressable
                 accessibilityRole="button"
                 style={styles.deleteButton}
                 onPress={() => {
-                  setDeleteError(null);
-                  setConfirmOpen(true);
+                  setActionError(null);
+                  setConfirmation(actionKey);
                 }}
               >
-                <Text style={styles.deleteText}>모임 삭제</Text>
+                <Text style={styles.deleteText}>{canDelete ? "모임 삭제" : "모임 나가기"}</Text>
               </Pressable>
             )}
           </>
@@ -470,34 +562,36 @@ export default function MeetingManageScreen() {
       </ScrollView>
 
       <Modal
-        visible={confirmOpen && canDelete}
+        visible={confirmOpen}
         transparent
         animationType="fade"
-        onRequestClose={closeDelete}
+        onRequestClose={closeConfirm}
       >
         <View style={styles.deleteOverlay}>
           <View accessibilityViewIsModal style={styles.deleteDialog}>
-            <Text style={styles.sectionTitle}>모임을 삭제할까요?</Text>
+            <Text style={styles.sectionTitle}>{canDelete ? "모임을 삭제할까요?" : guestToken ? "게스트로 참여한 모임에서 나갈까요?" : "모임에서 나갈까요?"}</Text>
             <Text style={styles.statusText}>
-              ‘{meeting?.title}’ 모임이 모든 참여자에게서 삭제돼요. 삭제 후에는 되돌릴 수 없어요.
+              {canDelete
+                ? `‘${meeting?.title}’ 모임이 모든 참여자에게서 삭제돼요. 삭제 후에는 되돌릴 수 없어요.`
+                : `‘${meeting?.title}’에서 나가면 내가 입력한 가능 시간과 투표 기록이 삭제돼요.`}
             </Text>
-            {deleteError && (
-              <Text accessibilityRole="alert" style={styles.errorText}>{deleteError}</Text>
+            {actionError && (
+              <Text accessibilityRole="alert" style={styles.errorText}>{actionError}</Text>
             )}
             <Pressable
               accessibilityRole="button"
-              accessibilityState={{ disabled: deleting, busy: deleting }}
-              disabled={deleting}
+              accessibilityState={{ disabled: submitting, busy: submitting }}
+              disabled={submitting}
               style={styles.deleteButton}
-              onPress={() => void confirmDelete()}
+              onPress={() => void submitAction()}
             >
-              <Text style={styles.deleteText}>{deleting ? "삭제 중…" : "삭제하기"}</Text>
+              <Text style={styles.deleteText}>{submitting ? "처리 중…" : canDelete ? "삭제하기" : left === actionKey ? "다시 시도" : "나가기"}</Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              disabled={deleting}
+              disabled={submitting}
               style={[styles.retryButton, { alignItems: "center" }]}
-              onPress={closeDelete}
+              onPress={closeConfirm}
             >
               <Text style={styles.actionText}>취소</Text>
             </Pressable>

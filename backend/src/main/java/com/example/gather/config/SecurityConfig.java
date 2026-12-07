@@ -111,7 +111,8 @@ public class SecurityConfig {
         config.setAllowedOrigins(List.of(
                 "http://localhost:8081",
                 "http://localhost:5173",
-                "http://localhost:3000"
+                "http://localhost:3000",
+                "https://gather-0pke.onrender.com"
         ));
 
         config.setAllowCredentials(true);

@@ -759,7 +759,7 @@ function TimeContent({
             >
               <Text style={styles.memberName}>
                 {participant.name}
-                {participant.isOwner ? " · 모임장" : ""}
+                {participant.isOwner ? " (모임장)" : ""}
               </Text>
 
               <Text
@@ -1260,7 +1260,7 @@ function TimeContent({
                   >
                     <Text style={styles.memberName}>
                       {participant.name}
-                      {participant.isOwner ? " · 모임장" : ""}
+                      {participant.isOwner ? " (모임장)" : ""}
                     </Text>
 
                     <Text

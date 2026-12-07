@@ -1330,7 +1330,7 @@ function TimeContent({
                     participant.memberId,
                   ),
                 )
-                .map((participant) => participant.isOwner ? "모임장" : participant.name)
+                .map((participant) => participant.name)
                 .join(", ");
 
               const percentage =

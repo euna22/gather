@@ -569,11 +569,21 @@ public class MeetingService {
                                             availabilityMap.getOrDefault(memberId, List.of())
                                     );
 
+                            boolean isOwner = Boolean.TRUE.equals(member.getIsOwner());
+                            String displayName = member.getParticipantName();
+
+                            if (isOwner && member.getUser() != null) {
+                                String accountName = member.getUser().getName();
+                                if (accountName != null && !accountName.isBlank()) {
+                                    displayName = accountName.trim();
+                                }
+                            }
+
                             return new AvailabilityResponse.ParticipantResponse(
                                     memberId,
-                                    member.getParticipantName(),
+                                    displayName,
                                     isMe,
-                                    Boolean.TRUE.equals(member.getIsOwner()),
+                                    isOwner,
                                     dateResponses
                             );
                         })

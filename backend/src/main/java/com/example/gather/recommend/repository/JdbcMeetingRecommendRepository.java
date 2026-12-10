@@ -15,32 +15,34 @@ import java.util.List;
 public class JdbcMeetingRecommendRepository implements MeetingRecommendRepository {
 
     static final String MEETING_EXISTS = """
-            SELECT COUNT(*) FROM meetings WHERE meeting_id = ?
+            SELECT COUNT(*)
+            FROM meetings
+            WHERE meeting_id = ?
             """;
 
     /**
-     * 참여자별로 가장 최근 선호도/출발지 1건
-     * 참여 확정 멤버만: 수락 일시(joined_at)가 있거나 모임 생성자
+     * 해당 모임에 참여한 멤버의 이름, 모임별 이동 선호도, 출발지를 조회한다.
      */
     static final String FIND_MEMBERS = """
-        SELECT mm.meeting_member_id,
-               mm.user_id,
-               COALESCE(u.name, mm.participant_name) AS name,
-               p.time_weight, p.transfer_weight, p.cost_weight,
-               mm.departure_name, mm.latitude, mm.longitude
-        FROM meeting_members mm
-        LEFT JOIN users u ON u.user_id = mm.user_id
-        LEFT JOIN user_preferences p
-               ON p.preference_id = (SELECT MAX(p2.preference_id)
-                                     FROM user_preferences p2
-                                     WHERE p2.user_id = mm.user_id)
-        WHERE mm.meeting_id = ?
-          AND (mm.joined_at IS NOT NULL OR mm.is_owner = TRUE)
-        ORDER BY mm.meeting_member_id
-        """;;
+            SELECT mm.meeting_member_id,
+                   mm.user_id,
+                   COALESCE(u.name, mm.participant_name) AS name,
+                   mm.time_weight,
+                   mm.transfer_weight,
+                   mm.cost_weight,
+                   mm.departure_name,
+                   mm.latitude,
+                   mm.longitude
+            FROM meeting_members mm
+            LEFT JOIN users u ON u.user_id = mm.user_id
+            WHERE mm.meeting_id = ?
+              AND (mm.joined_at IS NOT NULL OR mm.is_owner = TRUE)
+            ORDER BY mm.meeting_member_id
+            """;
 
     static final String DELETE_RECOMMENDED = """
-            DELETE FROM candidate_regions WHERE meeting_id = ? AND is_recommendation = TRUE
+            DELETE FROM candidate_regions
+            WHERE meeting_id = ? AND is_recommendation = TRUE
             """;
 
     static final String INSERT_CANDIDATE = """
@@ -79,14 +81,19 @@ public class JdbcMeetingRecommendRepository implements MeetingRecommendRepositor
                 decimal(rs, "cost_weight"),
                 rs.getString("departure_name"),
                 decimal(rs, "latitude"),
-                decimal(rs, "longitude")), meetingId);
+                decimal(rs, "longitude")
+        ), meetingId);
     }
 
     @Override
     @Transactional
     public void replaceRecommendations(long meetingId, List<NewCandidate> rows) {
         jdbc.update(DELETE_RECOMMENDED, meetingId);
-        if(rows.isEmpty()) return;
+
+        if (rows.isEmpty()) {
+            return;
+        }
+
         jdbc.batchUpdate(INSERT_CANDIDATE, rows, rows.size(), (ps, r) -> {
             ps.setLong(1, meetingId);
             ps.setString(2, r.regionName());
@@ -101,13 +108,15 @@ public class JdbcMeetingRecommendRepository implements MeetingRecommendRepositor
         return jdbc.query(FIND_CANDIDATES, (rs, i) -> {
             int rank = rs.getInt("recommendation_rank");
             Integer rankOrNull = rs.wasNull() ? null : rank;
+
             return new SavedCandidate(
                     rs.getLong("region_id"),
                     rs.getString("region_name"),
                     rs.getBigDecimal("latitude").doubleValue(),
                     rs.getBigDecimal("longitude").doubleValue(),
                     rankOrNull,
-                    rs.getBoolean("is_recommendation"));
+                    rs.getBoolean("is_recommendation")
+            );
         }, meetingId);
     }
 
@@ -117,12 +126,11 @@ public class JdbcMeetingRecommendRepository implements MeetingRecommendRepositor
     }
 
     private static Double decimal(ResultSet rs, String column) throws SQLException {
-        BigDecimal v = rs.getBigDecimal(column);
-        return v == null ? null : v.doubleValue();
+        BigDecimal value = rs.getBigDecimal(column);
+        return value == null ? null : value.doubleValue();
     }
 
-    /** DECIMAL(10,7)에 맞춘다. */
-    private static BigDecimal scale7(double v) {
-        return BigDecimal.valueOf(v).setScale(7, RoundingMode.HALF_UP);
+    private static BigDecimal scale7(double value) {
+        return BigDecimal.valueOf(value).setScale(7, RoundingMode.HALF_UP);
     }
 }
